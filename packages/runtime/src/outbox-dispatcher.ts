@@ -192,16 +192,22 @@ export class OutboxDispatcher {
       deadLettered: 0, leaseLost: 0, unhandled: 0,
     };
     let cursor = 0;
+    const errors: unknown[] = [];
     const worker = async () => {
       while (true) {
         const index = cursor++;
         if (index >= messages.length) return;
-        const outcome = await this.dispatchMessage(messages[index]!, options);
-        summary[outcome]++;
+        try {
+          const outcome = await this.dispatchMessage(messages[index]!, options);
+          summary[outcome]++;
+        } catch (error) {
+          errors.push(error);
+        }
       }
     };
     const concurrency = Math.min(options.concurrency ?? 1, Math.max(messages.length, 1));
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    if (errors.length > 0) throw new AggregateError(errors, "One or more outbox message operations failed.");
     return summary;
   }
 
