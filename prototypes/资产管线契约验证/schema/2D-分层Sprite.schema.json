@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:asset-type:2d.layered-sprite:0.1.0",
+  "title": "2D Layered Sprite Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assetTypeId",
+    "schemaRef",
+    "canvas",
+    "coordinateSystem",
+    "layers"
+  ],
+  "properties": {
+    "assetTypeId": {
+      "const": "2d.layered-sprite"
+    },
+    "schemaRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "urn:studio:asset-type:2d.layered-sprite"
+        },
+        "version": {
+          "const": "0.1.0"
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "unit",
+        "origin"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit": {
+          "const": "pixel"
+        },
+        "origin": {
+          "enum": [
+            "top-left",
+            "center"
+          ]
+        }
+      }
+    },
+    "coordinateSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orientation",
+        "pixelRatio"
+      ],
+      "properties": {
+        "orientation": {
+          "enum": [
+            "y-down",
+            "y-up"
+          ]
+        },
+        "pixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "partId",
+          "role",
+          "order",
+          "contentRef",
+          "bounds"
+        ],
+        "properties": {
+          "partId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "order": {
+            "type": "integer"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "blendMode": {
+            "enum": [
+              "normal",
+              "multiply",
+              "screen",
+              "add",
+              "overlay"
+            ]
+          },
+          "contentRef": {
+            "$ref": "#/$defs/contentRef"
+          },
+          "bounds": {
+            "$ref": "#/$defs/bounds"
+          },
+          "pivot": {
+            "$ref": "#/$defs/pivot"
+          }
+        }
+      }
+    },
+    "masks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "maskId",
+          "targetPartIds",
+          "contentRef",
+          "purpose"
+        ],
+        "properties": {
+          "maskId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetPartIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentRef": {
+            "$ref": "#/$defs/contentRef"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "contentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "digest",
+        "mediaType",
+        "byteLength"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "algorithm",
+            "value"
+          ],
+          "properties": {
+            "algorithm": {
+              "const": "sha256"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{64}$"
+            }
+          }
+        },
+        "mediaType": {
+          "type": "string",
+          "pattern": "^[^/]+/[^/]+$"
+        },
+        "byteLength": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "pivot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "unit"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "unit": {
+          "enum": [
+            "pixel",
+            "normalized"
+          ]
+        }
+      }
+    }
+  }
+}
