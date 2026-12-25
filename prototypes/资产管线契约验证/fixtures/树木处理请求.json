@@ -1,0 +1,32 @@
+{
+  "contractVersion": "0.1",
+  "requestId": "req-process-tree-001",
+  "idempotencyKey": "idem-process-tree-001",
+  "taskRunRef": "taskrun:process-tree-001",
+  "inputRefs": [
+    {
+      "kind": "candidate",
+      "ref": "candidate:tree-001",
+      "digest": "sha256:aaaaaaaa"
+    }
+  ],
+  "targetSchema": {
+    "schemaId": "urn:studio:asset-type:2d.layered-sprite",
+    "schemaVersion": "0.1.0"
+  },
+  "recipe": {
+    "recipeRef": "recipe:split-tree",
+    "recipeVersion": "1.0.0"
+  },
+  "mode": "plan",
+  "operations": [
+    {
+      "operationId": "split-canopy",
+      "operationType": "mask-separation",
+      "parameters": {
+        "target": "canopy"
+      }
+    }
+  ],
+  "extensions": {}
+}
