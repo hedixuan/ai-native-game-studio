@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-native-game-studio:contract:operation-event:0.1.0",
+  "title": "Adapter Operation Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "source",
+    "operationRef",
+    "sequence",
+    "eventType",
+    "occurredAt",
+    "observedAt",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "operationRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "eventType": {
+      "enum": [
+        "operation.accepted",
+        "operation.queued",
+        "operation.started",
+        "operation.progress",
+        "operation.waiting",
+        "operation.warning",
+        "operation.output_discovered",
+        "operation.cancel_requested",
+        "operation.cancelled",
+        "operation.completed",
+        "operation.partially_completed",
+        "operation.failed",
+        "operation.reconciled"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object"
+    },
+    "traceRef": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}
