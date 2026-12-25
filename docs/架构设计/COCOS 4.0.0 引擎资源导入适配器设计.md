@@ -508,7 +508,7 @@ Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据�
 - 冲突、覆盖、Reimport、删除均有独立授权。
 - 重复操作、请求超时和部分成功可以安全恢复。
 - Build / Runtime Verification 结果绑定实际 Engine / CLI / Project Revision。
-- 真实工程中至少完成一套树木 Sprite 导入和场景运行验证。
+- Studio 至少完成一张 Sprite 的导入入口、ArtifactVersion Binding 和 AssetInfo 回查验证；场景运行验证复用 Harness 既有证据，仅在导入路径存在实质差异时追加一次构建冒烟。
 
 ## 11. 现有通用接口契约的 Cocos 映射
 
@@ -518,7 +518,7 @@ Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据�
 | Adapter Descriptor | MCP Tool List、CLI 版本、支持 Asset Type / 操作能力 |
 | Content Ref | 平台 Staging Content / ContentAccessGrant |
 | Import Plan | Adapter 自己查询 AssetDB、计算目标 URL / 冲突 / 快照 |
-| Apply | assets-import-asset |
+| Apply | 优先使用目标 MCP 实际暴露的 assets-import-asset；若未暴露，使用受控 Staging + assets-refresh |
 | Refresh | assets-refresh |
 | Reimport | assets-reimport-asset |
 | Resource Binding | Cocos Asset Info / .meta 中读取的 UUID、URL、Importer、subAssets |
