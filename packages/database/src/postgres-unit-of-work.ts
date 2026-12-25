@@ -8,6 +8,9 @@ export class PostgresUnitOfWork {
   constructor(pool: Pool) { this.pool = pool; }
   async transaction<T>(work: (tx: PoolClient) => Promise<T>, options: { isolation?: IsolationLevel; readOnly?: boolean } = {}): Promise<T> {
     const isolation = options.isolation ?? "read committed";
+    if (!["read committed", "repeatable read", "serializable"].includes(isolation)) {
+      throw new TypeError("Unsupported PostgreSQL isolation level.");
+    }
     const client = await this.pool.connect();
     let began = false;
     try {
@@ -46,4 +49,14 @@ export function mapPostgresError(error: unknown): unknown {
   const pgError = error as { code?: string; constraint?: string };
   if (pgError.code === "23505") return new UniqueConstraintError(pgError.constraint ?? "unknown", error);
   return error;
+}
+
+export class LeaseOwnershipError extends Error {
+  readonly code = "lease_ownership_lost";
+  readonly resourceKey: string;
+  constructor(resourceKey: string) {
+    super(`Lease ownership is no longer valid for resource ${resourceKey}.`);
+    this.name = "LeaseOwnershipError";
+    this.resourceKey = resourceKey;
+  }
 }

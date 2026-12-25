@@ -2,7 +2,8 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { PostgresUnitOfWork, OptimisticConcurrencyError } from "../src/postgres-unit-of-work.ts";
+import { PostgresUnitOfWork, OptimisticConcurrencyError, LeaseOwnershipError } from "../src/postgres-unit-of-work.ts";
+import { PostgresRuntimeRepository } from "../src/runtime-repository.ts";
 import { PostgresEngineImportRepository, type EngineImportOperation, type EngineResourceBinding } from "../src/engine-import-repository.ts";
 
 const connectionString=process.env.DATABASE_URL;
@@ -73,6 +74,31 @@ dbTest("optimistic row version rejects a stale operation writer",async()=>{
   stale.events.push({type:"engine_import.applying",at:new Date().toISOString(),actorRef:"test-actor"});
   await assert.rejects(()=>uow.transaction(tx=>new PostgresEngineImportRepository(tx).save(stale)),OptimisticConcurrencyError);
 });
+dbTest("fencing token rejects a stale worker from writing aggregate state",async()=>{
+  const op=makeOperation();await insert(op);
+  const resourceKey="test:operation:"+op.id;
+  const first=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimResourceLease({
+    resourceKey,ownerId:"worker-a",operationId:op.id,leaseSeconds:60
+  }));
+  assert.ok(first);
+  await uow.transaction(tx=>tx.query(
+    "UPDATE resource_leases SET lease_until=clock_timestamp()-interval '1 second' WHERE resource_key=$1",[resourceKey]));
+  const second=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimResourceLease({
+    resourceKey,ownerId:"worker-b",operationId:op.id,leaseSeconds:60
+  }));
+  assert.ok(second);
+  const changed=await uow.transaction(tx=>new PostgresEngineImportRepository(tx).findById(op.id));
+  assert.ok(changed);
+  changed.status="applying";changed.rowVersion++;
+  changed.events.push({type:"engine_import.applying",at:new Date().toISOString(),actorRef:"worker-b"});
+  await assert.rejects(()=>uow.transaction(tx=>new PostgresEngineImportRepository(tx).saveWithLease(changed,{
+    resourceKey,ownerId:"worker-a",fencingToken:first.fencingToken
+  })),LeaseOwnershipError);
+  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).saveWithLease(changed,{
+    resourceKey,ownerId:"worker-b",fencingToken:second.fencingToken
+  }));
+});
+
 dbTest("binding identity allows history but only one active owner",async()=>{
   const op=makeOperation();await insert(op);
   const first = makeBinding(op);

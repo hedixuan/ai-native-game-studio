@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { OptimisticConcurrencyError, mapPostgresError } from "./postgres-unit-of-work.ts";
+import { LeaseOwnershipError, OptimisticConcurrencyError, mapPostgresError } from "./postgres-unit-of-work.ts";
 type ImportItem = {
   id: string; targetAssetDbUrl: string; targetNativePath: string | null; sourceContentRef: unknown;
   sourceDigest: string; expectedAssetType: string; plannedAction: string; status: string;
@@ -109,6 +109,31 @@ export class PostgresEngineImportRepository {
      json(operation.adapterOperationRef),json(operation.lockRef),operation.startedAt,
      operation.completedAt,operation.rowVersion,expected]);
     if (result.rowCount !== 1) throw new OptimisticConcurrencyError("EngineImportOperation",operation.id);
+    await this.insertEvents(operation.id,operation.events,expected);
+  }
+
+  async saveWithLease(operation: EngineImportOperation, lease: {
+    resourceKey: string; ownerId: string; fencingToken: number;
+  }): Promise<void> {
+    const expected = operation.rowVersion - 1;
+    const result = await this.tx.query(`UPDATE engine_import_operations SET status=$2,status_reason=$3,
+      approval_ref=$4::jsonb,adapter_operation_ref=$5::jsonb,lock_ref=$6::jsonb,started_at=$7,
+      completed_at=$8,row_version=$9
+      WHERE id=$1 AND row_version=$10 AND EXISTS (
+        SELECT 1 FROM resource_leases
+        WHERE resource_key=$11 AND owner_id=$12 AND fencing_token=$13
+          AND lease_until>clock_timestamp()
+      )`,
+    [operation.id,operation.status,operation.statusReason,json(operation.approvalRef),
+      json(operation.adapterOperationRef),json(operation.lockRef),operation.startedAt,
+      operation.completedAt,operation.rowVersion,expected,lease.resourceKey,lease.ownerId,lease.fencingToken]);
+    if (result.rowCount !== 1) {
+      const currentLease = await this.tx.query(`SELECT 1 FROM resource_leases
+        WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3 AND lease_until>clock_timestamp()`,
+      [lease.resourceKey,lease.ownerId,lease.fencingToken]);
+      if (!currentLease.rowCount) throw new LeaseOwnershipError(lease.resourceKey);
+      throw new OptimisticConcurrencyError("EngineImportOperation",operation.id);
+    }
     await this.insertEvents(operation.id,operation.events,expected);
   }
 

@@ -20,11 +20,11 @@ export class PostgresRuntimeRepository {
   }): Promise<ResourceLease | null> {
     const result = await this.tx.query(`INSERT INTO resource_leases (
       resource_key,owner_id,operation_id,lease_until,heartbeat_at,fencing_token,updated_at
-    ) VALUES ($1,$2,$3,now()+make_interval(secs=>$4::double precision),now(),1,now())
+    ) VALUES ($1,$2,$3,clock_timestamp()+make_interval(secs=>$4::double precision),now(),1,now())
     ON CONFLICT (resource_key) DO UPDATE SET
       owner_id=EXCLUDED.owner_id,operation_id=EXCLUDED.operation_id,
-      lease_until=EXCLUDED.lease_until,heartbeat_at=now(),
-      fencing_token=resource_leases.fencing_token+1,updated_at=now()
+      lease_until=EXCLUDED.lease_until,heartbeat_at=clock_timestamp(),
+      fencing_token=resource_leases.fencing_token+1,updated_at=clock_timestamp()
     WHERE resource_leases.lease_until IS NULL OR resource_leases.lease_until <= now()
     RETURNING resource_key,owner_id,operation_id,lease_until,fencing_token`,
     [input.resourceKey,input.ownerId,input.operationId??null,input.leaseSeconds]);
@@ -38,8 +38,8 @@ export class PostgresRuntimeRepository {
     resourceKey: string; ownerId: string; fencingToken: number; leaseSeconds: number;
   }): Promise<boolean> {
     const result=await this.tx.query(`UPDATE resource_leases SET
-      lease_until=now()+make_interval(secs=>$4::double precision),heartbeat_at=now(),updated_at=now()
-      WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3 AND lease_until>now()`,
+      lease_until=clock_timestamp()+make_interval(secs=>$4::double precision),heartbeat_at=clock_timestamp(),updated_at=clock_timestamp()
+      WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3 AND lease_until>clock_timestamp()`,
     [input.resourceKey,input.ownerId,input.fencingToken,input.leaseSeconds]);
     return result.rowCount===1;
   }
@@ -48,7 +48,7 @@ export class PostgresRuntimeRepository {
     resourceKey: string; ownerId: string; fencingToken: number;
   }): Promise<boolean> {
     const result=await this.tx.query(`UPDATE resource_leases SET owner_id=NULL,operation_id=NULL,
-      lease_until=NULL,heartbeat_at=now(),updated_at=now()
+      lease_until=NULL,heartbeat_at=clock_timestamp(),updated_at=clock_timestamp()
       WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3`,
     [input.resourceKey,input.ownerId,input.fencingToken]);
     return result.rowCount===1;
@@ -58,7 +58,7 @@ export class PostgresRuntimeRepository {
     resourceKey: string; ownerId: string; fencingToken: number;
   }): Promise<boolean> {
     const result=await this.tx.query(`SELECT 1 FROM resource_leases
-      WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3 AND lease_until>now()`,
+      WHERE resource_key=$1 AND owner_id=$2 AND fencing_token=$3 AND lease_until>clock_timestamp()`,
     [input.resourceKey,input.ownerId,input.fencingToken]);
     return result.rowCount===1;
   }
@@ -68,15 +68,15 @@ export class PostgresRuntimeRepository {
   }): Promise<ClaimedOutboxMessage[]> {
     const result=await this.tx.query(`WITH candidates AS (
       SELECT id FROM outbox_messages
-      WHERE available_at<=now()
-        AND (status='pending' OR (status='leased' AND lease_until<=now()))
+      WHERE available_at<=clock_timestamp()
+        AND (status='pending' OR (status='leased' AND lease_until<=clock_timestamp()))
       ORDER BY available_at,created_at,id
       FOR UPDATE SKIP LOCKED
       LIMIT $1
     )
     UPDATE outbox_messages AS message SET
       status='leased',lease_owner=$2,
-      lease_until=now()+make_interval(secs=>$3::double precision),
+      lease_until=clock_timestamp()+make_interval(secs=>$3::double precision),
       fencing_token=message.fencing_token+1,attempt_count=message.attempt_count+1
     FROM candidates
     WHERE message.id=candidates.id
@@ -97,8 +97,8 @@ export class PostgresRuntimeRepository {
     messageId: string; ownerId: string; fencingToken: number;
   }): Promise<boolean> {
     const result=await this.tx.query(`UPDATE outbox_messages SET
-      status='delivered',delivered_at=now(),lease_owner=NULL,lease_until=NULL
-      WHERE id=$1 AND status='leased' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>now()`,
+      status='delivered',delivered_at=clock_timestamp(),lease_owner=NULL,lease_until=NULL
+      WHERE id=$1 AND status='leased' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>clock_timestamp()`,
     [input.messageId,input.ownerId,input.fencingToken]);
     return result.rowCount===1;
   }
@@ -109,7 +109,7 @@ export class PostgresRuntimeRepository {
   }): Promise<boolean> {
     const result=await this.tx.query(`UPDATE outbox_messages SET
       status=$5,available_at=$4,lease_owner=NULL,lease_until=NULL,last_error=$6::jsonb
-      WHERE id=$1 AND status='leased' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>now()`,
+      WHERE id=$1 AND status='leased' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>clock_timestamp()`,
     [input.messageId,input.ownerId,input.fencingToken,input.availableAt,
       input.deadLetter===true?"dead_letter":"pending",
       input.error==null?null:JSON.stringify(input.error)]);
