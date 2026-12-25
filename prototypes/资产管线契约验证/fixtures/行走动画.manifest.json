@@ -1,0 +1,60 @@
+{
+  "assetTypeId": "2d.sprite-animation",
+  "schemaRef": {
+    "id": "urn:studio:asset-type:2d.sprite-animation",
+    "version": "0.1.0"
+  },
+  "canvas": {
+    "width": 128,
+    "height": 128,
+    "unit": "pixel",
+    "origin": "top-left"
+  },
+  "frameRate": 12,
+  "frames": [
+    {
+      "index": 0,
+      "durationMs": 83,
+      "contentRef": {
+        "ref": "content-ref:walk-0",
+        "digest": {
+          "algorithm": "sha256",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "mediaType": "image/png",
+        "byteLength": 1200
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.9,
+        "unit": "normalized"
+      }
+    },
+    {
+      "index": 1,
+      "durationMs": 83,
+      "contentRef": {
+        "ref": "content-ref:walk-1",
+        "digest": {
+          "algorithm": "sha256",
+          "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "mediaType": "image/png",
+        "byteLength": 1240
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.9,
+        "unit": "normalized"
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "walk",
+      "fromFrame": 0,
+      "toFrame": 1
+    }
+  ],
+  "extensions": {}
+}
