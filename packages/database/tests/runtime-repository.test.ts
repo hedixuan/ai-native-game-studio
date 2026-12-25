@@ -94,3 +94,32 @@ dbTest("outbox ack is fenced and inbox deduplicates delivery",async()=>{
     consumerName:"test-consumer",messageId,resultDigest:"sha256:result"
   })),false);
 });
+
+
+dbTest("outbox preserves per-aggregate order across batches",async()=>{
+  const projectId=randomUUID();
+  const aggregateId=randomUUID();
+  const firstId=randomUUID();
+  const secondId=randomUUID();
+  await uow.transaction(async tx=>{
+    await tx.query(`INSERT INTO outbox_messages(
+      id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+    ) VALUES($1,$2,'ordered.aggregate',$3,1,'aggregate.first','{}'::jsonb)`,
+    [firstId,projectId,aggregateId]);
+    await tx.query(`INSERT INTO outbox_messages(
+      id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+    ) VALUES($1,$2,'ordered.aggregate',$3,2,'aggregate.second','{}'::jsonb)`,
+    [secondId,projectId,aggregateId]);
+  });
+  const repoClaim=(ownerId:string)=>uow.transaction(tx=>
+    new PostgresRuntimeRepository(tx).claimOutboxMessages({
+      ownerId,limit:10,leaseSeconds:60,projectId
+    }));
+  const firstBatch=await repoClaim("ordered-worker-a");
+  assert.deepEqual(firstBatch.map(item=>item.id),[firstId]);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).acknowledgeOutboxMessage({
+    messageId:firstId,ownerId:"ordered-worker-a",fencingToken:firstBatch[0]!.fencingToken
+  })),true);
+  const secondBatch=await repoClaim("ordered-worker-b");
+  assert.deepEqual(secondBatch.map(item=>item.id),[secondId]);
+});
