@@ -490,7 +490,7 @@ Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据�
 | COCOS-01 | 目标环境能力发现 | 读取实际 Engine / CLI SemVer、Commit、Project 身份和 MCP 工具清单；缺失能力不伪报 |
 | COCOS-02 | Studio 资源导入入口 | 仅验证目标环境实际提供的导入工具；若无 assets-import-asset，采用受控 Staging + assets-refresh |
 | COCOS-03 | 资源身份回查 | 读取 AssetInfo 的父资源、Importer 和 subAssets；正确识别 cc.SpriteFrame UUID |
-| COCOS-04 | Studio Binding 持久化 | ArtifactVersion、源 Hash、Project、db URL、父 / 子资源 UUID 和 Operation 关联可保存并准确回读 |
+| COCOS-04 | Studio Binding 持久化 | ArtifactVersion、源 Hash、Project、db URL、父 / 子资源 UUID 和 Operation 关联可保存并准确回读；当前原型只验证 Binding 结构，持久化由平台存储层补齐 |
 | COCOS-05 | Preview 无副作用与冲突 | Preview 不改工程；目标已存在时报告冲突，未经授权不得覆盖 |
 | COCOS-06 | Stale Plan | Preview 后目标资源或 Workspace Snapshot 变化，Apply 必须拒绝旧 Plan |
 | COCOS-07 | 幂等与未知状态对账 | 重复请求不重复导入；MCP 超时后先查询目标状态，不盲目重试 |
@@ -498,6 +498,8 @@ Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据�
 | COCOS-09 | 条件性构建冒烟 | 仅当 Studio 导入路径与 Harness 已验证路径存在实质差异时，构建一次引用该 Sprite 的最小样例 |
 
 以下能力直接引用《COCOS 4.0.0 验证资产复用与差异映射》中的 Harness 证据，不作为 Studio 的重复验收项：项目创建、通用 CLI 构建、场景运行、截图采集、停止 / 重跑、SpriteFrame 子资源识别与场景引用回读。
+
+Studio 专属可执行原型已落地于 `prototypes/COCOS引擎导入适配器/`，实现 S-01～S-07 的 Fixture 语义验证。实现范围、CI 结果与生产化差距见《COCOS 4.0.0 适配器原型实现说明》。当前原型不连接真实 Cocos 工程，不代表 COCOS-01～COCOS-09 真实引擎集成验收全部通过。
 
 ### 10.4 通过标准
 
@@ -508,7 +510,7 @@ Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据�
 - 冲突、覆盖、Reimport、删除均有独立授权。
 - 重复操作、请求超时和部分成功可以安全恢复。
 - Build / Runtime Verification 结果绑定实际 Engine / CLI / Project Revision。
-- Studio 至少完成一张 Sprite 的导入入口、ArtifactVersion Binding 和 AssetInfo 回查验证；场景运行验证复用 Harness 既有证据，仅在导入路径存在实质差异时追加一次构建冒烟。
+- Studio 原型已使用 Fixture MCP Gateway 验证一张 Sprite 的导入入口、ArtifactVersion Binding 结构和 AssetInfo 回查；真实 Cocos MCP / Project 集成尚未执行。场景运行验证复用 Harness 既有证据，仅在导入路径存在实质差异时追加一次构建冒烟。
 
 ## 11. 现有通用接口契约的 Cocos 映射
 
