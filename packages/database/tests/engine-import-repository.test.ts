@@ -49,6 +49,11 @@ dbTest("persists and reloads operation, items and append-only events",async()=>{
   assert.deepEqual(loaded?.idempotency,op.idempotency);
   assert.equal(loaded?.items[0]?.targetAssetDbUrl,op.items[0]?.targetAssetDbUrl);
   assert.equal(loaded?.events.length,1);
+  const item = loaded!.items[0]!;
+  item.status = "conflict"; item.rowVersion++;
+  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).saveItems([item]));
+  const afterItemSave = await uow.transaction(tx=>new PostgresEngineImportRepository(tx).findById(op.id));
+  assert.equal(afterItemSave?.items[0]?.status,"conflict");
 });
 dbTest("database uniqueness is the final idempotency arbiter",async()=>{
   const op=makeOperation();const duplicate=makeOperation({idempotency:op.idempotency});
@@ -70,7 +75,15 @@ dbTest("optimistic row version rejects a stale operation writer",async()=>{
 });
 dbTest("binding identity allows history but only one active owner",async()=>{
   const op=makeOperation();await insert(op);
-  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([makeBinding(op)]));
+  const first = makeBinding(op);
+  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([first]));
+  const loaded = await uow.transaction(tx=>new PostgresEngineImportRepository(tx).findBindingById(first.id));
+  assert.equal(loaded?.assetDbUrl,first.assetDbUrl);
+  loaded!.lifecycleState = "superseded"; loaded!.rowVersion++;
+  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).saveBinding(loaded!));
+  assert.equal(await uow.transaction(tx=>new PostgresEngineImportRepository(tx).findActiveBindingByIdentity({
+    projectId:op.projectId,engineProfileId:op.engineProfileId,assetDbUrl:first.assetDbUrl
+  })),null);
   await uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([
     makeBinding(op,{id:randomUUID(),lifecycleState:"superseded"})]));
   await assert.rejects(()=>uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([

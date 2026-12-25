@@ -145,6 +145,50 @@ export class PostgresEngineImportRepository {
     }
   }
 
+  async findBindingById(id: string): Promise<EngineResourceBinding | null> {
+    const result = await this.tx.query("SELECT * FROM engine_resource_bindings WHERE id=$1", [id]);
+    return result.rowCount ? this.mapBinding(result.rows[0]!) : null;
+  }
+
+  async findActiveBindingByIdentity(input: {
+    projectId: string; engineProfileId: string; assetDbUrl: string; nativeSubAssetKey?: string;
+  }): Promise<EngineResourceBinding | null> {
+    const result = await this.tx.query(`SELECT * FROM engine_resource_bindings
+      WHERE project_id=$1 AND engine_profile_id=$2 AND asset_db_url=$3
+        AND native_sub_asset_key=$4 AND lifecycle_state='active'`,
+    [input.projectId,input.engineProfileId,input.assetDbUrl,input.nativeSubAssetKey??"$root"]);
+    return result.rowCount ? this.mapBinding(result.rows[0]!) : null;
+  }
+
+  async saveBinding(binding: EngineResourceBinding): Promise<void> {
+    const expected = binding.rowVersion - 1;
+    const result = await this.tx.query(`UPDATE engine_resource_bindings SET
+      lifecycle_state=$2,integrity_state=$3,imported_content_digest=$4,meta_digest=$5,
+      last_successful_operation_id=$6,last_observed_at=$7,row_version=$8
+      WHERE id=$1 AND row_version=$9`,
+    [binding.id,binding.lifecycleState,binding.integrityState,binding.importedContentDigest??null,
+      binding.metaDigest??null,binding.lastSuccessfulOperationId,binding.lastObservedAt??null,
+      binding.rowVersion,expected]);
+    if (result.rowCount === 1) return;
+    const current = await this.tx.query("SELECT row_version FROM engine_resource_bindings WHERE id=$1",[binding.id]);
+    if (!current.rowCount || Number(current.rows[0]!.row_version) !== binding.rowVersion)
+      throw new OptimisticConcurrencyError("EngineResourceBinding",binding.id);
+  }
+
+  private mapBinding(row: Record<string, any>): EngineResourceBinding {
+    return {
+      id: row.id,projectId: row.project_id,engineProfileId: row.engine_profile_id,
+      artifactVersionId: row.artifact_version_id,representationId: row.representation_id,
+      assetDbUrl: row.asset_db_url,nativePath: row.native_path,nativeSubAssetKey: row.native_sub_asset_key,
+      nativeResource: row.native_resource,sourceContentDigest: row.source_content_digest,
+      importedContentDigest: row.imported_content_digest,metaDigest: row.meta_digest,
+      importProfileRef: row.import_profile_ref,lifecycleState: row.lifecycle_state,
+      integrityState: row.integrity_state,createdByOperationId: row.created_by_operation_id,
+      lastSuccessfulOperationId: row.last_successful_operation_id,createdAt: iso(row.created_at)!,
+      lastObservedAt: iso(row.last_observed_at),rowVersion: Number(row.row_version),
+    };
+  }
+
   private async insertItems(operationId: string, items: ImportItem[]): Promise<void> {
     for (const item of items) {
       await this.tx.query(`INSERT INTO engine_import_items (
