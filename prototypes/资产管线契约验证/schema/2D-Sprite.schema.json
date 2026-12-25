@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:asset-type:2d.sprite:0.1.0",
+  "title": "2D Sprite Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assetTypeId",
+    "schemaRef",
+    "canvas",
+    "image",
+    "alphaMode"
+  ],
+  "properties": {
+    "assetTypeId": {
+      "const": "2d.sprite"
+    },
+    "schemaRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "urn:studio:asset-type:2d.sprite"
+        },
+        "version": {
+          "const": "0.1.0"
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "unit",
+        "origin"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit": {
+          "const": "pixel"
+        },
+        "origin": {
+          "enum": [
+            "top-left",
+            "center"
+          ]
+        }
+      }
+    },
+    "image": {
+      "$ref": "#/$defs/contentRef"
+    },
+    "alphaMode": {
+      "enum": [
+        "straight",
+        "premultiplied",
+        "opaque"
+      ]
+    },
+    "colorSpace": {
+      "enum": [
+        "sRGB",
+        "linear",
+        "unknown"
+      ]
+    },
+    "pivot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "unit"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "unit": {
+          "enum": [
+            "pixel",
+            "normalized"
+          ]
+        }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "contentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "digest",
+        "mediaType",
+        "byteLength"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "algorithm",
+            "value"
+          ],
+          "properties": {
+            "algorithm": {
+              "const": "sha256"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{64}$"
+            }
+          }
+        },
+        "mediaType": {
+          "type": "string",
+          "pattern": "^[^/]+/[^/]+$"
+        },
+        "byteLength": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
