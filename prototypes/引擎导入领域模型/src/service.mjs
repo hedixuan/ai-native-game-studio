@@ -12,7 +12,7 @@ export class EngineImportDomainService{
   const revision=await this.ports.workspaceRevision.capture({projectId:command.projectId,engineProfileId:command.engineProfileId,targets:command.items.map(x=>x.targetAssetDbUrl)});
   const plan=await this.ports.adapter.preview({command,capabilities,workspaceRevision:revision});
   if(!plan?.planHash||!Array.isArray(plan.items)||plan.items.length!==command.items.length)throw new Error("Adapter preview must return a plan hash and one result per requested item.");
-  let operation=createImportOperation({...command,planHash:plan.planHash,workspaceSnapshotRef:plan.workspaceSnapshotRef??revision.snapshotRef,capabilitySnapshotRef:capabilities.snapshotRef??null,adapterId:capabilities.adapterId,adapterVersion:capabilities.adapterVersion,contractVersion:capabilities.contractVersion,createdAt:now(),items:command.items.map((item,i)=>({...item,plannedAction:plan.items[i].action??"import",status:plan.items[i].conflict?"conflict":"planned"}))});
+  let operation=createImportOperation({...command,planHash:plan.planHash,workspaceSnapshotRef:revision.snapshotRef,adapterPlanRef:plan.planRef??null,adapterWorkspaceSnapshotRef:plan.workspaceSnapshotRef??null,capabilitySnapshotRef:capabilities.snapshotRef??null,adapterId:capabilities.adapterId,adapterVersion:capabilities.adapterVersion,contractVersion:capabilities.contractVersion,createdAt:now(),items:command.items.map((item,i)=>({...item,plannedAction:plan.items[i].action??"import",status:plan.items[i].conflict?"conflict":"planned"}))});
   if(operation.approvalRequired)operation=transitionOperation(operation,OPERATION_STATUS.AWAITING_APPROVAL,{actorRef:command.createdBy,reason:"approval_required"});
   return this.ports.unitOfWork.transaction(async()=>{
    // Recheck inside the transaction to close the race before the unique idempotency constraint is committed.
@@ -35,7 +35,7 @@ export class EngineImportDomainService{
    if(operation.approvalRequired){const grant=await this.ports.authorization.verify({approvalRef,actorRef,operationId,projectId:operation.projectId,planHash:operation.plan.hash,action:"import"});if(!grant?.valid){operation=transitionOperation(operation,OPERATION_STATUS.REJECTED,{actorRef,reason:grant?.reason??"approval_invalid"});await this.persistOperation(operation);await this.ports.lockManager.release(lock);return operation;}operation.approvalRef=approvalRef;}
    operation.lockRef=lock.lockRef;operation=transitionOperation(operation,OPERATION_STATUS.APPLYING,{actorRef});operation.items=operation.items.map(item=>item.status==="planned"?transitionImportItem(item,"applying"):item);await this.persistOperation(operation);
    externalCallStarted=true;
-   const applied=await this.ports.adapter.apply({operation,planHash:operation.plan.hash,approvalRef,idempotencyKey:operation.idempotency.key});
+   const applied=await this.ports.adapter.apply({operation,adapterPlanRef:operation.plan.adapterPlanRef,planHash:operation.plan.hash,approvalRef,idempotencyKey:operation.idempotency.key});
    operation.adapterOperationRef=applied?.operationRef??null;operation=transitionOperation(operation,OPERATION_STATUS.RECONCILING,{actorRef,data:{adapterOperationRef:operation.adapterOperationRef}});
    await this.persistOperation(operation);return await this.reconcile({operationId,actorRef});
   }catch(error){
