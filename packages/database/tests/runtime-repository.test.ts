@@ -1,0 +1,91 @@
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { PostgresUnitOfWork } from "../src/postgres-unit-of-work.ts";
+import { PostgresRuntimeRepository } from "../src/runtime-repository.ts";
+
+const connectionString=process.env.DATABASE_URL;
+const enabled=Boolean(connectionString);
+let pool:Pool;
+let uow:PostgresUnitOfWork;
+before(()=>{if(enabled){pool=new Pool({connectionString,max:12});uow=new PostgresUnitOfWork(pool);}});
+after(async()=>{if(pool)await pool.end();});
+function dbTest(name:string,fn:()=>Promise<void>){test(name,{skip:!enabled},fn);}
+
+dbTest("resource lease is exclusive under concurrent claims",async()=>{
+  const resourceKey="test:resource:"+randomUUID();
+  const results=await Promise.all(Array.from({length:8},(_,i)=>
+    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimResourceLease({
+      resourceKey,ownerId:"worker-"+i,leaseSeconds:60
+    }))));
+  const winners=results.filter(Boolean);
+  assert.equal(winners.length,1);
+  assert.equal(winners[0]?.fencingToken,1);
+});
+
+dbTest("expired lease increments fencing token and rejects stale owner",async()=>{
+  const resourceKey="test:resource:"+randomUUID();
+  const repoClaim=(ownerId:string)=>uow.transaction(tx=>
+    new PostgresRuntimeRepository(tx).claimResourceLease({resourceKey,ownerId,leaseSeconds:60}));
+  const first=await repoClaim("worker-a");
+  assert.ok(first);
+  await uow.transaction(tx=>tx.query(
+    "UPDATE resource_leases SET lease_until=now()-interval '1 second' WHERE resource_key=$1",[resourceKey]));
+  const second=await repoClaim("worker-b");
+  assert.ok(second);
+  assert.equal(second.fencingToken,first.fencingToken+1);
+  const staleRenew=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).renewResourceLease({
+    resourceKey,ownerId:"worker-a",fencingToken:first.fencingToken,leaseSeconds:60
+  }));
+  assert.equal(staleRenew,false);
+  const staleRelease=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).releaseResourceLease({
+    resourceKey,ownerId:"worker-a",fencingToken:first.fencingToken
+  }));
+  assert.equal(staleRelease,false);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).isResourceLeaseCurrent({
+    resourceKey,ownerId:"worker-b",fencingToken:second.fencingToken
+  })),true);
+});
+
+dbTest("outbox SKIP LOCKED claims messages once across concurrent workers",async()=>{
+  const ids=Array.from({length:6},()=>randomUUID());
+  await uow.transaction(async tx=>{
+    for(let i=0;i<ids.length;i++)await tx.query(`INSERT INTO outbox_messages(
+      id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+    ) VALUES($1,'test.aggregate',$2,1,'test.created',$3::jsonb)`,
+    [ids[i],randomUUID(),JSON.stringify({index:i})]);
+  });
+  const [a,b]=await Promise.all([
+    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-a",limit:3,leaseSeconds:60})),
+    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-b",limit:3,leaseSeconds:60})),
+  ]);
+  const claimed=[...a,...b];
+  assert.equal(claimed.length,6);
+  assert.equal(new Set(claimed.map(x=>x.id)).size,6);
+  assert.deepEqual(new Set(claimed.map(x=>x.id)),new Set(ids));
+});
+
+dbTest("outbox ack is fenced and inbox deduplicates delivery",async()=>{
+  const messageId=randomUUID();
+  await uow.transaction(tx=>tx.query(`INSERT INTO outbox_messages(
+    id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+  ) VALUES($1,'test.aggregate',$2,1,'test.created','{}'::jsonb)`,[messageId,randomUUID()]));
+  const claimed=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({
+    ownerId:"worker-a",limit:1,leaseSeconds:60
+  }));
+  const message=claimed.find(x=>x.id===messageId);
+  assert.ok(message);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).acknowledgeOutboxMessage({
+    messageId,ownerId:"worker-b",fencingToken:message.fencingToken
+  })),false);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).acknowledgeOutboxMessage({
+    messageId,ownerId:"worker-a",fencingToken:message.fencingToken
+  })),true);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).recordInboxMessage({
+    consumerName:"test-consumer",messageId,resultDigest:"sha256:result"
+  })),true);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).recordInboxMessage({
+    consumerName:"test-consumer",messageId,resultDigest:"sha256:result"
+  })),false);
+});
