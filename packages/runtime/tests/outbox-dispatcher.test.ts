@@ -119,3 +119,22 @@ test("handler lease is renewed and lease loss prevents acknowledgement", async (
   assert.equal(result.leaseLost, 1);
   assert.equal(store.acknowledged.length, 0);
 });
+
+
+test("dispatch waits for the rest of the batch when a store operation fails", async () => {
+  const store = new FakeStore();
+  store.claimed = [message(), message({ id: "message-2" })];
+  store.acknowledge = async function(input) {
+    this.acknowledged.push(input);
+    if (input.messageId === "message-1") throw new Error("database unavailable");
+    return true;
+  };
+  let handled = 0;
+  const dispatcher = new OutboxDispatcher({
+    store,
+    handlers: new Map([["task.created", async () => { handled++; }]]),
+  });
+  await assert.rejects(() => dispatcher.dispatchOnce(options), AggregateError);
+  assert.equal(handled, 2);
+  assert.equal(store.acknowledged.length, 2);
+});
