@@ -8,6 +8,13 @@ const readTool: ToolDefinition<{ path: string }> = {
   name: "workspace.read",
   risk: "R0",
   description: "Read a fixture path",
+  inputSchema: {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    properties: { path: { type: "string" } },
+    required: ["path"],
+    additionalProperties: false,
+  },
   parseInput(value) {
     if (!value || typeof value !== "object" || !("path" in value)) {
       throw new Error("invalid_input");
@@ -20,6 +27,16 @@ const writeTool: ToolDefinition<{ path: string; content: string }> = {
   name: "workspace.applyPatch",
   risk: "R2",
   description: "Apply an approved patch to the fixture",
+  inputSchema: {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      content: { type: "string" },
+    },
+    required: ["path", "content"],
+    additionalProperties: false,
+  },
   parseInput(value) {
     if (!value || typeof value !== "object" || !("path" in value) || !("content" in value)) {
       throw new Error("invalid_input");
