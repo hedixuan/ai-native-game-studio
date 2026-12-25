@@ -1,0 +1,40 @@
+{
+  "contractVersion": "0.1",
+  "adapterId": "com.example.fixture-generator",
+  "adapterVersion": "0.1.0",
+  "kind": "generation",
+  "displayName": "Fixture Generator",
+  "supportedAssetSchemas": [
+    {
+      "schemaId": "urn:studio:asset-type:2d.layered-sprite",
+      "versions": [
+        "0.1.0"
+      ]
+    }
+  ],
+  "operations": [
+    "validate",
+    "submit",
+    "status",
+    "result",
+    "cancel"
+  ],
+  "capabilities": {
+    "preview": false,
+    "events": {
+      "streaming": true,
+      "polling": true,
+      "replay": true,
+      "ordering": "per-operation"
+    },
+    "cancellation": "best-effort",
+    "idempotency": "adapter-managed",
+    "partialResults": true,
+    "determinism": "deterministic"
+  },
+  "limits": {
+    "maxBatchSize": 4,
+    "maxInputCount": 8,
+    "maxOutputBytes": null
+  }
+}
