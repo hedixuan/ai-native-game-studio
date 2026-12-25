@@ -53,6 +53,7 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_platform_foundation.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_engine_import_events_and_binding_identity.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/003_outbox_aggregate_ordering.sql
       - run: pnpm check:database
       - run: pnpm test:database
       - run: pnpm check:runtime
