@@ -1,0 +1,83 @@
+{
+  "assetTypeId": "2d.layered-sprite",
+  "schemaRef": {
+    "id": "urn:studio:asset-type:2d.layered-sprite",
+    "version": "0.1.0"
+  },
+  "canvas": {
+    "width": 512,
+    "height": 512,
+    "unit": "pixel",
+    "origin": "top-left"
+  },
+  "coordinateSystem": {
+    "orientation": "y-down",
+    "pixelRatio": 1
+  },
+  "layers": [
+    {
+      "partId": "trunk",
+      "role": "body",
+      "order": 10,
+      "contentRef": {
+        "ref": "content-ref:tree-trunk",
+        "digest": {
+          "algorithm": "sha256",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "mediaType": "image/png",
+        "byteLength": 18342
+      },
+      "bounds": {
+        "x": 164,
+        "y": 210,
+        "width": 180,
+        "height": 250
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.92,
+        "unit": "normalized"
+      }
+    },
+    {
+      "partId": "canopy",
+      "role": "foliage",
+      "order": 20,
+      "contentRef": {
+        "ref": "content-ref:tree-canopy",
+        "digest": {
+          "algorithm": "sha256",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "mediaType": "image/png",
+        "byteLength": 26310
+      },
+      "bounds": {
+        "x": 40,
+        "y": 24,
+        "width": 432,
+        "height": 310
+      }
+    }
+  ],
+  "masks": [
+    {
+      "maskId": "seasonal-leaves",
+      "targetPartIds": [
+        "canopy"
+      ],
+      "contentRef": {
+        "ref": "content-ref:tree-season-mask",
+        "digest": {
+          "algorithm": "sha256",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "mediaType": "image/png",
+        "byteLength": 10452
+      },
+      "purpose": "seasonal-tint"
+    }
+  ],
+  "extensions": {}
+}
