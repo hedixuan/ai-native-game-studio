@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-native-game-studio:contract:engine-import-request:0.1.0",
+  "title": "Engine Import Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "requestId",
+    "idempotencyKey",
+    "projectRef",
+    "engineTarget",
+    "artifactVersionRefs",
+    "importProfile",
+    "updatePolicy"
+  ],
+  "properties": {
+    "contractVersion": {
+      "const": "0.1"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectRef": {
+      "type": "string"
+    },
+    "engineTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engineId",
+        "engineVersion",
+        "platform"
+      ],
+      "properties": {
+        "engineId": {
+          "type": "string"
+        },
+        "engineVersion": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        }
+      }
+    },
+    "artifactVersionRefs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "importProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileRef",
+        "profileVersion"
+      ],
+      "properties": {
+        "profileRef": {
+          "type": "string"
+        },
+        "profileVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "updatePolicy": {
+      "enum": [
+        "create_only",
+        "update_if_unchanged",
+        "replace_with_approval"
+      ]
+    },
+    "workspaceRevision": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "extensions": {
+      "type": "object"
+    }
+  }
+}
