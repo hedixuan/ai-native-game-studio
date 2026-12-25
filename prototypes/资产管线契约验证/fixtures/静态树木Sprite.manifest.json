@@ -1,0 +1,30 @@
+{
+  "assetTypeId": "2d.sprite",
+  "schemaRef": {
+    "id": "urn:studio:asset-type:2d.sprite",
+    "version": "0.1.0"
+  },
+  "canvas": {
+    "width": 512,
+    "height": 512,
+    "unit": "pixel",
+    "origin": "top-left"
+  },
+  "image": {
+    "ref": "content-ref:tree-static",
+    "digest": {
+      "algorithm": "sha256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "mediaType": "image/png",
+    "byteLength": 18000
+  },
+  "alphaMode": "straight",
+  "colorSpace": "sRGB",
+  "pivot": {
+    "x": 0.5,
+    "y": 0.92,
+    "unit": "normalized"
+  },
+  "extensions": {}
+}
