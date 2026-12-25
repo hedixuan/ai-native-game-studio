@@ -5,6 +5,7 @@ on:
     paths:
       - "migrations/**"
       - "packages/database/**"
+      - "packages/runtime/**"
       - "pnpm-workspace.yaml"
       - "package.json"
       - "tsconfig.json"
@@ -54,3 +55,5 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_engine_import_events_and_binding_identity.sql
       - run: pnpm check:database
       - run: pnpm test:database
+      - run: pnpm check:runtime
+      - run: pnpm test:runtime
