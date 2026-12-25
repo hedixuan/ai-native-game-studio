@@ -67,11 +67,19 @@ export class PostgresRuntimeRepository {
     ownerId: string; limit: number; leaseSeconds: number; projectId?: string | null;
   }): Promise<ClaimedOutboxMessage[]> {
     const result=await this.tx.query(`WITH candidates AS (
-      SELECT id FROM outbox_messages
-      WHERE available_at<=clock_timestamp()
-        AND (status='pending' OR (status='leased' AND lease_until<=clock_timestamp()))
-        AND ($4::uuid IS NULL OR project_id=$4::uuid)
-      ORDER BY available_at,created_at,id
+      SELECT candidate.id FROM outbox_messages AS candidate
+      WHERE candidate.available_at<=clock_timestamp()
+        AND (candidate.status='pending' OR (candidate.status='leased' AND candidate.lease_until<=clock_timestamp()))
+        AND ($4::uuid IS NULL OR candidate.project_id=$4::uuid)
+        AND NOT EXISTS (
+          SELECT 1 FROM outbox_messages AS earlier
+          WHERE earlier.aggregate_type=candidate.aggregate_type
+            AND earlier.aggregate_id=candidate.aggregate_id
+            AND earlier.status<>'delivered'
+            AND (earlier.aggregate_version,earlier.created_at,earlier.id)
+              < (candidate.aggregate_version,candidate.created_at,candidate.id)
+        )
+      ORDER BY candidate.available_at,candidate.created_at,candidate.id
       FOR UPDATE SKIP LOCKED
       LIMIT $1
     )
