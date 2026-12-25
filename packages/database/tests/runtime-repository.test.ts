@@ -123,3 +123,27 @@ dbTest("outbox preserves per-aggregate order across batches",async()=>{
   const secondBatch=await repoClaim("ordered-worker-b");
   assert.deepEqual(secondBatch.map(item=>item.id),[secondId]);
 });
+
+
+dbTest("outbox lease renewal is fenced and cannot revive an expired lease",async()=>{
+  const projectId=randomUUID();
+  const messageId=randomUUID();
+  await uow.transaction(tx=>tx.query(`INSERT INTO outbox_messages(
+    id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+  ) VALUES($1,$2,'lease.aggregate',$3,1,'lease.test','{}'::jsonb)`,[messageId,projectId,randomUUID()]));
+  const [message]=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({
+    ownerId:"lease-worker",limit:1,leaseSeconds:60,projectId
+  }));
+  assert.ok(message);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).renewOutboxMessage({
+    messageId,ownerId:"wrong-worker",fencingToken:message.fencingToken,leaseSeconds:60
+  })),false);
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).renewOutboxMessage({
+    messageId,ownerId:"lease-worker",fencingToken:message.fencingToken,leaseSeconds:60
+  })),true);
+  await uow.transaction(tx=>tx.query(
+    "UPDATE outbox_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[messageId]));
+  assert.equal(await uow.transaction(tx=>new PostgresRuntimeRepository(tx).renewOutboxMessage({
+    messageId,ownerId:"lease-worker",fencingToken:message.fencingToken,leaseSeconds:60
+  })),false);
+});
