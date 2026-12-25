@@ -36,5 +36,6 @@
     "maxBatchSize": 4,
     "maxInputCount": 8,
     "maxOutputBytes": null
-  }
+  },
+  "capabilitySchemaVersion": "0.1"
 }
