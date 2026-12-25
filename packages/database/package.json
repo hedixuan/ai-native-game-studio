@@ -5,12 +5,18 @@
   "exports": {
     "./unit-of-work": "./src/postgres-unit-of-work.ts",
     "./engine-import-repository": "./src/engine-import-repository.ts",
-    "./runtime-repository": "./src/runtime-repository.ts"
+    "./runtime-repository": "./src/runtime-repository.ts",
+    "./engine-import-persistence-adapter": "./src/engine-import-persistence-adapter.ts"
   },
   "scripts": {
     "check": "tsc --noEmit -p ../../tsconfig.json",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
-  "dependencies": { "pg": "^8.16.3" },
-  "devDependencies": { "@types/node": "^24.10.0", "@types/pg": "^8.15.5" }
+  "dependencies": {
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.5"
+  }
 }
