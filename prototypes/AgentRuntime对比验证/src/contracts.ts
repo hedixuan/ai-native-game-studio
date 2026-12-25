@@ -16,10 +16,17 @@ export interface ToolCallContext {
   workspaceRevision?: string;
 }
 
+/** JSON Schema Draft 2020-12 object exposed to the Harness and model. */
+export interface ToolInputSchema {
+  readonly [keyword: string]: unknown;
+}
+
 export interface ToolDefinition<TInput = unknown> {
   name: string;
   risk: ToolRisk;
   description: string;
+  inputSchema: ToolInputSchema;
+  /** Authoritative platform-side validation; never trust Harness validation alone. */
   parseInput(value: unknown): TInput;
 }
 
