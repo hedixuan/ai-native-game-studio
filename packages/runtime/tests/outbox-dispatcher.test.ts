@@ -13,11 +13,16 @@ function message(overrides: Partial<OutboxMessage> = {}): OutboxMessage {
 
 class FakeStore implements OutboxStore {
   claimed: OutboxMessage[] = [];
+  renewed: unknown[] = [];
   acknowledged: unknown[] = [];
   retried: unknown[] = [];
   ackResult = true;
   retryResult = true;
   async claim() { return this.claimed; }
+  renewResult = true;
+  async renew(input: { messageId: string; ownerId: string; fencingToken: number; leaseSeconds: number }) {
+    this.renewed.push(input); return this.renewResult;
+  }
   async acknowledge(input: { messageId: string; ownerId: string; fencingToken: number }) {
     this.acknowledged.push(input); return this.ackResult;
   }
