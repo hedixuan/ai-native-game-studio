@@ -1,0 +1,18 @@
+{
+  "assetTypeId": "2d.layered-sprite",
+  "schemaRef": {
+    "id": "urn:studio:asset-type:2d.layered-sprite",
+    "version": "0.1.0"
+  },
+  "canvas": {
+    "width": 0,
+    "height": 512,
+    "unit": "pixel",
+    "origin": "top-left"
+  },
+  "coordinateSystem": {
+    "orientation": "y-down",
+    "pixelRatio": 1
+  },
+  "layers": []
+}
