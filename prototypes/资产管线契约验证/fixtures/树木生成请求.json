@@ -1,0 +1,36 @@
+{
+  "contractVersion": "0.1",
+  "requestId": "req-generation-tree-001",
+  "idempotencyKey": "idem-generation-tree-001",
+  "correlation": {
+    "projectRef": "project:demo",
+    "taskRunRef": "taskrun:generation-tree-001"
+  },
+  "target": {
+    "assetTypeId": "2d.layered-sprite",
+    "schemaId": "urn:studio:asset-type:2d.layered-sprite",
+    "schemaVersion": "0.1.0"
+  },
+  "brief": {
+    "requirementRef": "requirement:tree-style",
+    "prompt": "clean stylized oblique-view broadleaf tree",
+    "negativePrompt": "photorealistic, text, watermark"
+  },
+  "conditioning": [
+    {
+      "role": "style-reference",
+      "artifactVersionRef": "artifact-version:style-board-v3"
+    }
+  ],
+  "recipe": {
+    "recipeRef": "recipe:tree-generation",
+    "recipeVersion": "1.0.0"
+  },
+  "parameters": {
+    "count": 4,
+    "width": 1024,
+    "height": 1024,
+    "seed": null
+  },
+  "extensions": {}
+}
