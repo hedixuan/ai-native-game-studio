@@ -49,7 +49,7 @@ export class PiRpcResponseRouter {
     return this.#pending.size;
   }
 
-  async request(
+  request(
     command: string,
     params: Record<string, unknown>,
     send: (line: string) => void | Promise<void>,
@@ -74,15 +74,21 @@ export class PiRpcResponseRouter {
       this.#pending.set(id, { command, resolve, reject, timeout });
     });
 
-    try {
-      await send(message + "\n");
-    } catch (error) {
+    const failSend = (error: unknown) => {
       const pending = this.#pending.get(id);
-      if (pending) {
-        clearTimeout(pending.timeout);
-        this.#pending.delete(id);
-        pending.reject(error instanceof Error ? error : new Error(String(error)));
+      if (!pending) return;
+      clearTimeout(pending.timeout);
+      this.#pending.delete(id);
+      pending.reject(error instanceof Error ? error : new Error(String(error)));
+    };
+
+    try {
+      const sent = send(message + "\\n");
+      if (sent && typeof sent.then === "function") {
+        void sent.catch(failSend);
       }
+    } catch (error) {
+      failSend(error);
     }
 
     return response;
