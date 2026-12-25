@@ -1,0 +1,48 @@
+name: Platform Database Foundation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "migrations/**"
+      - "tests/数据库基础/**"
+      - ".github/workflows/platform-database-foundation.yml"
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "tests/数据库基础/**"
+      - ".github/workflows/platform-database-foundation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: studio
+          POSTGRES_PASSWORD: studio_test
+          POSTGRES_DB: studio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studio -d studio_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: studio
+      PGPASSWORD: studio_test
+      PGDATABASE: studio_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply initial schema
+        run: psql -v ON_ERROR_STOP=1 -f migrations/001_platform_foundation.sql
+      - name: Verify constraints and persistence invariants
+        run: psql -v ON_ERROR_STOP=1 -f tests/数据库基础/验证基础约束.sql
