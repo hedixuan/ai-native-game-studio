@@ -101,3 +101,21 @@ test("invalid dispatcher options are rejected", async () => {
   const dispatcher = new OutboxDispatcher({ store: new FakeStore(), handlers: new Map() });
   await assert.rejects(() => dispatcher.dispatchOnce({ ...options, batchSize: 0 }), /batchSize/);
 });
+
+
+test("handler lease is renewed and lease loss prevents acknowledgement", async () => {
+  const store = new FakeStore(); store.claimed = [message()]; store.renewResult = false;
+  let aborted = false;
+  const dispatcher = new OutboxDispatcher({
+    store,
+    handlers: new Map([["task.created", async (_message, context) => {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      aborted = context.signal.aborted;
+    }]]),
+  });
+  const result = await dispatcher.dispatchOnce({ ...options, leaseSeconds: 0.3 });
+  assert.equal(store.renewed.length, 1);
+  assert.equal(aborted, true);
+  assert.equal(result.leaseLost, 1);
+  assert.equal(store.acknowledged.length, 0);
+});
