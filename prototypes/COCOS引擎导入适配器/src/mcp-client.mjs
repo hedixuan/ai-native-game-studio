@@ -2,9 +2,9 @@ export class McpError extends Error {
   constructor(code, message, details) { super(message); this.name="McpError"; this.code=code; this.details=details; }
 }
 export class StreamableMcpClient {
-  constructor({endpoint,fetchImpl=fetch,timeoutMs=30000}) {
+  constructor({endpoint,fetchImpl=fetch,timeoutMs=30000,protocolVersion="2025-03-26"}) {
     this.endpoint=endpoint; this.fetchImpl=fetchImpl; this.timeoutMs=timeoutMs;
-    this.protocolVersion="2025-03-26"; this.sessionId=null; this.nextId=1; this.initialized=false;
+    this.protocolVersion=protocolVersion; this.sessionId=null; this.nextId=1; this.initialized=false;
   }
   async initialize() {
     const result=await this.request("initialize",{protocolVersion:this.protocolVersion,capabilities:{},clientInfo:{name:"ai-native-game-studio-cocos-adapter",version:"0.1.0"}});
@@ -35,7 +35,7 @@ export class StreamableMcpClient {
     const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),this.timeoutMs);
     try{
       const headers={"content-type":"application/json",accept:"application/json, text/event-stream"};
-      if(this.sessionId)headers["mcp-session-id"]=this.sessionId;
+      if(this.sessionId){headers["mcp-session-id"]=this.sessionId;headers["MCP-Protocol-Version"]=this.protocolVersion;}
       const response=await this.fetchImpl(this.endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:controller.signal});
       const session=response.headers.get("mcp-session-id"); if(session)this.sessionId=session;
       if(response.status===202||response.status===204)return [];
