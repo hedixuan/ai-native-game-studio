@@ -49,16 +49,17 @@ dbTest("expired lease increments fencing token and rejects stale owner",async()=
 });
 
 dbTest("outbox SKIP LOCKED claims messages once across concurrent workers",async()=>{
+  const projectId=randomUUID();
   const ids=Array.from({length:6},()=>randomUUID());
   await uow.transaction(async tx=>{
     for(let i=0;i<ids.length;i++)await tx.query(`INSERT INTO outbox_messages(
-      id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
-    ) VALUES($1,'test.aggregate',$2,1,'test.created',$3::jsonb)`,
-    [ids[i],randomUUID(),JSON.stringify({index:i})]);
+      id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+    ) VALUES($1,$2,'test.aggregate',$3,1,'test.created',$4::jsonb)`,
+    [ids[i],projectId,randomUUID(),JSON.stringify({index:i})]);
   });
   const [a,b]=await Promise.all([
-    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-a",limit:3,leaseSeconds:60})),
-    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-b",limit:3,leaseSeconds:60})),
+    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-a",limit:3,leaseSeconds:60,projectId})),
+    uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({ownerId:"outbox-b",limit:3,leaseSeconds:60,projectId})),
   ]);
   const claimed=[...a,...b];
   assert.equal(claimed.length,6);
@@ -67,12 +68,13 @@ dbTest("outbox SKIP LOCKED claims messages once across concurrent workers",async
 });
 
 dbTest("outbox ack is fenced and inbox deduplicates delivery",async()=>{
+  const projectId=randomUUID();
   const messageId=randomUUID();
   await uow.transaction(tx=>tx.query(`INSERT INTO outbox_messages(
-    id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
-  ) VALUES($1,'test.aggregate',$2,1,'test.created','{}'::jsonb)`,[messageId,randomUUID()]));
+    id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
+  ) VALUES($1,$2,'test.aggregate',$3,1,'test.created','{}'::jsonb)`,[messageId,projectId,randomUUID()]));
   const claimed=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({
-    ownerId:"worker-a",limit:1,leaseSeconds:60
+    ownerId:"worker-a",limit:1,leaseSeconds:60,projectId
   }));
   const message=claimed.find(x=>x.id===messageId);
   assert.ok(message);
