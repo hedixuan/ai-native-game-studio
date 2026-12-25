@@ -1,0 +1,112 @@
+# Agent Runtime SDK 接入边界与原型实施记录
+
+> 文档状态：原型实施基线
+> 版本：0.1.0
+> 更新日期：2026-12-25
+
+## 1. 目标
+
+在统一 Harness Adapter 契约下接入 Pi SDK、Pi RPC 与 OpenAI Agents SDK TS。验证重点是平台能否控制工具授权、运行生命周期、事件事实和恢复，而不是复刻候选 SDK 的全部功能。
+
+本原型不得访问真实项目文件、执行宿主 Shell、连接未声明的 MCP Server 或读取用户机器上的默认 Agent 配置。
+
+## 2. 统一工具契约
+
+Harness 必须获得每个工具的：
+- 名称、描述和 JSON Schema Draft 2020-12 输入 Schema；
+- 平台侧解析 / 校验函数；
+- 唯一执行入口 `ToolInvoker.invoke(context, toolName, input)`。
+
+`inputSchema` 只负责向模型描述工具参数，不能替代平台执行前的 `parseInput` 和 Tool Runtime 授权。Harness 的工具执行回调只能调用 ToolInvoker，不得直接执行文件、Shell、Git、网络或数据库操作。
+
+契约已在 `prototypes/AgentRuntime对比验证/src/contracts.ts` 增加 `ToolInputSchema` 与 `ToolDefinition.inputSchema`；Fixture 已补充 Draft 2020-12 Schema。对应提交：`09920009af244bb6080ed3de9d9ad8b359e50519`、`ca4c63fd6d6f9b073272dfb5b15dfdad04e25976`。
+
+## 3. Pi SDK 接入边界
+
+当前 npm 基线：`@earendil-works/pi-coding-agent@1.11.0`，MIT。
+
+已确认的官方 API / 语义：
+- `createAgentSession()` 创建 AgentSession；`prompt()` 在本次 Agent 运行完成后 resolve。
+- `SessionManager.inMemory()` 可避免默认会话文件持久化。
+- `session.subscribe()` 提供消息、工具、队列、压缩、重试和运行生命周期事件。
+- `agent_end` 只表示低层 Agent Run 结束；需要以 `agent_settled` 判断 Pi 不会继续自动运行。
+- `session.abort()` 中断当前操作；`session.dispose()` 会中止活动工作并释放扩展上下文和监听器。
+- `cwd` 不只是工具路径，它还影响项目资源发现、上下文文件和会话分组。
+- `customTools` / `defineTool()` 支持注入自定义工具；工具参数使用 JSON Schema，TypeBox 可用于构造 Schema。
+
+**安全约束与待验证项：**
+1. 必须关闭 Pi 内建工具，并且只允许显式声明的平台代理工具。不得使用默认工具集合。
+2. 默认 ResourceLoader 会执行资源发现；项目级或用户级 Extension 可能运行任意宿主代码。不能把“禁用内建工具”误认为“禁用扩展执行”。
+3. 正式实现前必须证明 ResourceLoader 能被完全替换为空资源加载器，或通过隔离配置确保不加载任何外部 Extension / Skill / Prompt / Package。仅设置 `cwd`、`SessionManager.inMemory()` 或工具 allowlist 不构成安全隔离。
+4. SDK 在同一 Node 进程内运行，进程内 SDK 本身不提供 OS 级 Sandbox。即使资源加载被完全控制，也必须把它放在受控 Worker / Sandbox 边界内。
+5. 需验证 SDK 1.11.0 的实际 TypeScript 声明与当前文档一致，再实现类型适配；不得只根据 latest 文档推断锁定版本 API。
+
+当前判断：Pi SDK 可作为候选，但 ResourceLoader 的完全控制与运行进程隔离是接入前置门槛。未证明前不实现会访问真实工程的 Adapter。
+
+## 4. Pi RPC 接入边界
+
+Pi RPC 是长生命周期子进程，通过 stdin/stdout JSONL 交换命令、响应和事件。
+
+实现客户端必须：
+- stdout 仅作为协议通道，stderr 仅作为诊断通道；
+- 按字节 LF 分帧，不把 U+2028 / U+2029 误判为记录边界；
+- 使用唯一 request ID 关联并发命令与响应；
+- 区分 prompt 命令被接受与 Agent Run 真正完成；
+- 订阅并等待 `agent_settled`，不能把 prompt response 当成最终结果；
+- 处理启动失败、子进程异常退出、协议解析失败、超时和取消；
+- 优雅关闭时先关闭 stdin，等待进程自行完成清理，再按有界超时升级终止；
+- 在异常退出后将未确认的运行和工具操作标记为待对账，不得猜测成功或失败。
+
+RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工具配置和环境变量仍须被隔离控制。首轮先实现独立的 JSONL framing / request correlation 单元测试，不启动真实 Pi 进程。
+
+## 5. OpenAI Agents SDK TS 接入边界
+
+当前 npm 基线：`@openai/agents@0.25.0`，MIT。
+
+可用接入模式：
+- 使用 `Agent` 声明 Agent；
+- 使用 `tool()` 声明 Function Tool，`parameters` 可接收 raw JSON Schema；
+- 每个 `execute` 回调只将参数交给平台 ToolInvoker；
+- 使用 `run()` / `Runner` 执行，使用流式事件采集运行轨迹；
+- RunState 支持序列化与恢复，`RunState.fromString(agent, serializedState)` 可重建暂停的执行。
+
+安全约束：
+1. 不注册 SDK Hosted Tools、Shell、Computer、Code Interpreter、Apply Patch、任意 MCP Server 或其他内建执行工具。
+2. Function Tool 的 `execute` 仅调用 ToolInvoker；即使设置 `needsApproval`，它也只是 Harness 的交互机制，不是平台授权事实。
+3. 平台 Approval、Plan Hash、Workspace Revision 和操作幂等仍由 Tool Runtime 独立验证。
+4. RunState 包含工具参数、审批状态和应用 Context。只能保存到服务端可信存储；恢复前必须验证 AgentRun / Project 归属、完整性、版本兼容和防重放。不能接受浏览器直接提交的 Snapshot。
+5. 禁止把 Secret 放入 RunState Context。Tracing 默认策略必须显式配置；原型需在初始化时关闭外部 Trace 导出，或配置受控的本地 Trace Processor，并测试无 Prompt / 工具参数外泄。
+6. 必须通过确定性 Fake Model / Scripted Model 验证 Harness 机制；若 0.25.0 无法注入确定性 Model Provider，则记录不可比性，不用真实模型随机结果代替机制测试。
+
+当前判断：OpenAI SDK 的 Function Tool 与 raw JSON Schema 适合接入统一工具契约；RunState 是可用的 Harness Snapshot，但不能替代平台运行状态和审批系统。
+
+## 6. 首轮实现顺序
+
+1. 完成工具契约 Schema 化，并验证现有 Fake Harness 不受影响。
+2. 实现与 SDK 无关的事件归一化、错误映射和 JSON Schema Fixture。
+3. 实现 Pi RPC JSONL Framing / Correlation 客户端的纯协议测试。
+4. 实现 OpenAI Agents SDK Adapter 的只读工具路径，先接确定性模型。
+5. 研究并验证 Pi SDK 1.11.0 的 ResourceLoader 完全控制，再决定是否实现 Pi SDK Adapter。
+6. 最后接入真实模型 E2E；真实模型测试不得替代 Harness 机制测试。
+
+## 7. 当前验证状态
+
+| 项目 | 状态 |
+|---|---|
+| 统一工具输入 Schema 契约 | 已落盘，尚未本地执行测试 |
+| Fake Tool Runtime / Fake Harness | 已有基础实现，尚未本地执行测试 |
+| Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
+| Pi SDK Adapter | 未实现；等待 ResourceLoader 安全边界验证 |
+| Pi RPC Client | 未实现 |
+| OpenAI Agents SDK Adapter | 未实现 |
+| 确定性 Model Provider | 未实现 |
+| 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
+
+## 8. 官方资料
+
+- [Pi SDK](https://docs.earendil.com/pi/latest/sdk)
+- [Pi RPC Mode](https://docs.earendil.com/pi/latest/rpc)
+- [Pi RPC Commands](https://docs.earendil.com/pi/latest/rpc-commands)
+- [OpenAI Agents SDK - Tools](https://openai.github.io/openai-agents-js/guides/tools/)
+- [OpenAI Agents SDK - Running Agents](https://openai.github.io/openai-agents-js/guides/running-agents/)
+- [OpenAI Agents SDK - Human-in-the-loop](https://openai.github.io/openai-agents-js/guides/human-in-the-loop/)
