@@ -173,6 +173,24 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 
 **更新后的判断：** AI SDK 7.1 作为 Provider / Core Adapter 的候选优先级保持；Harness Adapter 作为实验性互操作层，不作为首发架构依赖。首发仍只选一个主要 Harness，另一个仅作为对照原型。
 
+
+### 6.6 Pi RPC 与 OpenAI Agents SDK 的运行边界
+
+近期官方资料进一步明确了两类 Harness 的接入方式：
+
+**Pi**
+- 官方 RPC Mode 通过长生命周期子进程运行，以 stdin/stdout JSONL 传递命令、响应和事件；官方建议 Node.js / Bun 宿主优先使用 SDK，需要进程边界或跨语言集成时使用 RPC Client。
+- 对平台 Node 而言，RPC 模式有利于将 Harness 进程与 Node Control Host 分离，但“子进程边界”本身不是 Sandbox。文件、网络、Secret、子进程和资源限制仍必须由 Node Sandbox Provider 实施。
+- 原型必须比较 In-process SDK 与 RPC 两种接入方式，重点观察事件完整性、取消时的进程回收、Session 恢复、标准输出污染和异常退出后的状态对账。
+
+**OpenAI Agents SDK TypeScript**
+- 官方 TS SDK 提供 Agent Loop、Function Tools、MCP、Sessions、Handoffs、Guardrails、Tracing 和 Human-in-the-loop。
+- HITL 工具审批会暂停 Run，返回可恢复的 RunState；应用可以序列化状态并在之后恢复同一 Run。这是可借鉴的执行机制，但平台 Approval 仍必须由 Governance & Identity 生成和裁定，不能直接信任 Harness 内部审批结果。
+- SDK 内建 Tracing 默认可记录模型调用、工具调用、Handoff 和 Guardrail。平台必须明确关闭、过滤或接管数据导出，避免把 Prompt、工具参数、项目源码或 Secret 发送到未经批准的外部观测服务。
+- MCP 支持 Hosted、Streamable HTTP 和 stdio；本地 / 私有 MCP 应由受控 Runtime 管理连接、过滤和审批，不让 Agent 任意创建网络连接。
+
+**当前对比结论：** Pi 更适合作为可嵌入或独立子进程的本地编码 Harness 候选；OpenAI Agents SDK 更适合作为通用 Agent Loop 对照。二者都不能取代平台 Tool Runtime、Sandbox、Approval 和 Audit。是否采用必须由同一组任务和故障注入结果决定。
+
 ## 7. Model Gateway 选型
 
 | 方案 | 优势 | 限制 | 适配判断 |
@@ -234,3 +252,9 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 - LangGraph JS：https://docs.langchain.com/oss/javascript/langgraph/overview
 - LangGraph Checkpointers：https://docs.langchain.com/oss/javascript/langgraph/checkpointers
 - LiteLLM Gateway：https://docs.litellm.ai/docs/simple_proxy
+
+- Pi RPC Mode：https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
+- OpenAI Agents SDK TypeScript：https://openai.github.io/openai-agents-js/
+- OpenAI Agents SDK Human-in-the-loop：https://openai.github.io/openai-agents-js/guides/human-in-the-loop/
+- OpenAI Agents SDK MCP：https://openai.github.io/openai-agents-js/guides/mcp/
+- OpenAI Agents SDK Tracing：https://developers.openai.com/api/docs/guides/agents/integrations-observability
