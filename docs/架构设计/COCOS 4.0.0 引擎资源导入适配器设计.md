@@ -456,52 +456,48 @@ Cocos MCP Import Plan 不提供原生项目 Revision。因此 Adapter 使用组�
 
 ### 9.2 运行与构建验证
 
-- cocos doctor --json 检查 CLI / Engine SDK 环境。
-- 使用 cocos build --project <project> --platform web-desktop 或项目选定的目标平台执行构建。
-- 检查构建输出、导入失败日志和资源引用缺失。
-- 运行一个最小场景，验证 SpriteFrame / AnimationClip 能够实际加载和显示。
-- 最终输出 Build、VerificationRun 和 Evidence；Build 成功不代表画面质量或 Art Review 通过。
+Harness 已有真实 Cocos 构建、SpriteFrame 引用、运行与停止证据，Studio 不重复执行完整引擎验收。Studio 只在自己的导入入口与 Harness 已验证路径存在实质差异时，追加一次最小构建冒烟测试，确认新导入资源能被目标工程消费。
 
-第一版树木 Sprite 原型应验证：PNG Importer 结果、SpriteFrame UUID、图层组合数据、Mask 表示与 Shader 资源引用、透明边缘和场景内的实际显示表现。
+- 能力发现阶段读取实际 CLI / Engine SDK 版本和工具清单；不把研究代码中的命令或 MCP 工具假定为目标环境必然存在。
+- 如需构建冒烟，检查预期产物、导入失败日志和资源引用缺失；不能只看进程退出码。
+- 不把最小构建冒烟扩展为重复的场景运行、截图、停止和重跑验收。
+- Build 成功不代表画面质量或 Art Review 通过；资产透明边缘、图层组合、Mask 和视觉质量仍由资产验证与专业审核负责。
+
+第一版树木 Sprite 原型重点验证资产自身的 PNG Importer 结果、SpriteFrame UUID、图层组合数据、Mask 表示与 Shader 资源引用、透明边缘；运行时 SpriteFrame 加载能力复用 Harness 已有证据。
 
 ## 10. 第一阶段真实集成原型
 
 ### 10.1 前置环境
 
-- 一个固定 COCOS 4.0 项目。
-- 一个与该 Engine SDK 兼容的固定 Cocos CLI。
+- 优先复用 Harness 已验证的 COCOS 4.0 工程结构和可用测试工程；不重新执行项目创建验证。
+- 固定本次目标 Engine SDK / Cocos CLI 的实际 SemVer 与 Commit；与 Harness 的 beta.0 基线不同则先做版本差异核对。
 - Node.js / 构建工具链版本固定。
-- 可通过本机 MCP Endpoint 访问目标 Project。
+- 可通过本机 MCP Endpoint 访问目标 Project，并确认 MCP Server 与 Project 身份一致。
 - 受控的测试 Staging Workspace。
 - 项目启用版本控制，或至少提供资产集合快照能力。
 
 ### 10.2 原型资产
 
-1. 单张树木 Sprite PNG。
-2. 分层树木资产（树干 / 树冠 / 阴影）。
-3. 季节 Mask PNG。
-4. 多帧 Sprite Animation。
-5. 同名目标资源冲突。
-6. 更新前后两个 ArtifactVersion。
+1. 一张静态 Sprite PNG，验证 Studio 导入入口和 Binding 持久化。
+2. 一组同名目标资源冲突 Fixture。
+3. 同一资产的两个 ArtifactVersion，用于验证版本更新与 Stale Binding。
+4. 如目标 Schema / Import Profile 涉及分层 Sprite 或 Mask，再增加对应资产；不为重复验证 SpriteFrame 运行时能力而扩充场景样例。
 
-### 10.3 必测用例
+### 10.3 Studio 差异验证用例
 
 | 编号 | 场景 | 通过条件 |
 |---|---|---|
-| COCOS-01 | cocos doctor --json | 报告真实 Engine / CLI 版本、路径和必需文件状态 |
-| COCOS-02 | MCP 连接和工具发现 | 确认目标 Project，能列出实际工具；缺失能力不伪报 |
-| COCOS-03 | 导入新的 PNG | Cocos 生成 .meta / library，Asset Info 可查询 |
-| COCOS-04 | 子资源识别 | 正确取得 cc.ImageAsset 与 cc.SpriteFrame UUID |
-| COCOS-05 | Asset Meta 查询 | 能核实 importer、uuid、userData、subMetas |
-| COCOS-06 | 目标已存在 | Preview 显示 conflict，未经授权不调用 overwrite |
-| COCOS-07 | 同版本重复导入 | Adapter Ledger 对账后返回现有 Binding，不产生重复覆盖 |
-| COCOS-08 | 新 ArtifactVersion 覆盖 | Apply 前基线一致并获得授权；导入后产生新的 Binding / Revision 记录 |
-| COCOS-09 | Reimport | 使用 Cocos 支持的 API，核对 Meta、Importer 和输出 |
-| COCOS-10 | MCP 超时 / 断线 | 先进入 unknown，再对账，不盲目重试 |
-| COCOS-11 | 批量部分失败 | 按文件保留成功 / 失败状态，重试不破坏成功项 |
-| COCOS-12 | 工程构建 | 通过指定目标平台的 Cocos CLI Build |
-| COCOS-13 | 场景运行 | SpriteFrame / 动画实际加载成功并生成截图 Evidence |
-| COCOS-14 | 引擎版本不匹配 | doctor / compatibility 检查失败，导入在副作用前阻断 |
+| COCOS-01 | 目标环境能力发现 | 读取实际 Engine / CLI SemVer、Commit、Project 身份和 MCP 工具清单；缺失能力不伪报 |
+| COCOS-02 | Studio 资源导入入口 | 仅验证目标环境实际提供的导入工具；若无 assets-import-asset，采用受控 Staging + assets-refresh |
+| COCOS-03 | 资源身份回查 | 读取 AssetInfo 的父资源、Importer 和 subAssets；正确识别 cc.SpriteFrame UUID |
+| COCOS-04 | Studio Binding 持久化 | ArtifactVersion、源 Hash、Project、db URL、父 / 子资源 UUID 和 Operation 关联可保存并准确回读 |
+| COCOS-05 | Preview 无副作用与冲突 | Preview 不改工程；目标已存在时报告冲突，未经授权不得覆盖 |
+| COCOS-06 | Stale Plan | Preview 后目标资源或 Workspace Snapshot 变化，Apply 必须拒绝旧 Plan |
+| COCOS-07 | 幂等与未知状态对账 | 重复请求不重复导入；MCP 超时后先查询目标状态，不盲目重试 |
+| COCOS-08 | 部分成功与恢复 | 批量结果逐项记录；恢复只处理未完成项，不破坏已成功项 |
+| COCOS-09 | 条件性构建冒烟 | 仅当 Studio 导入路径与 Harness 已验证路径存在实质差异时，构建一次引用该 Sprite 的最小样例 |
+
+以下能力直接引用《COCOS 4.0.0 验证资产复用与差异映射》中的 Harness 证据，不作为 Studio 的重复验收项：项目创建、通用 CLI 构建、场景运行、截图采集、停止 / 重跑、SpriteFrame 子资源识别与场景引用回读。
 
 ### 10.4 通过标准
 
