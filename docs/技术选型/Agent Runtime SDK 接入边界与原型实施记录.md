@@ -84,7 +84,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 1. 完成工具契约 Schema 化，并验证现有 Fake Harness 不受影响。
 2. 实现与 SDK 无关的事件归一化、错误映射和 JSON Schema Fixture。
-3. 实现 Pi RPC JSONL Framing / Correlation 客户端的纯协议测试。
+3. 实现 Pi RPC JSONL Framing / Correlation 客户端的纯协议测试；不启动真实 Pi 进程。
 4. 实现 OpenAI Agents SDK Adapter 的只读工具路径，先接确定性模型。
 5. 研究并验证 Pi SDK 1.11.0 的 ResourceLoader 完全控制，再决定是否实现 Pi SDK Adapter。
 6. 最后接入真实模型 E2E；真实模型测试不得替代 Harness 机制测试。
@@ -97,7 +97,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | Fake Tool Runtime / Fake Harness | 已有基础实现，尚未本地执行测试 |
 | Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
 | Pi SDK Adapter | 未实现；等待 ResourceLoader 安全边界验证 |
-| Pi RPC Client | 未实现 |
+| Pi RPC Framing / Response Router | 已实现纯协议模块与测试，未本地执行 |
 | OpenAI Agents SDK Adapter | 未实现 |
 | 确定性 Model Provider | 未实现 |
 | 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
