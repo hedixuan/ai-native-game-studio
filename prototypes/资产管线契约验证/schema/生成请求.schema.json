@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-native-game-studio:contract:generation-request:0.1.0",
+  "title": "Generation Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "requestId",
+    "idempotencyKey",
+    "correlation",
+    "target",
+    "brief",
+    "parameters"
+  ],
+  "properties": {
+    "contractVersion": {
+      "const": "0.1"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "correlation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projectRef",
+        "taskRunRef"
+      ],
+      "properties": {
+        "projectRef": {
+          "type": "string"
+        },
+        "taskRunRef": {
+          "type": "string"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assetTypeId",
+        "schemaId",
+        "schemaVersion"
+      ],
+      "properties": {
+        "assetTypeId": {
+          "type": "string"
+        },
+        "schemaId": {
+          "type": "string",
+          "format": "uri"
+        },
+        "schemaVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirementRef",
+        "prompt"
+      ],
+      "properties": {
+        "requirementRef": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "negativePrompt": {
+          "type": "string"
+        }
+      }
+    },
+    "conditioning": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "artifactVersionRef"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "artifactVersionRef": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipeRef",
+        "recipeVersion"
+      ],
+      "properties": {
+        "recipeRef": {
+          "type": "string"
+        },
+        "recipeVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "count"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "extensions": {
+      "type": "object"
+    }
+  }
+}
