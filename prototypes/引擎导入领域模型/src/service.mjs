@@ -51,11 +51,37 @@ export class EngineImportDomainService{
   if(![OPERATION_STATUS.RECONCILING,OPERATION_STATUS.UNKNOWN,OPERATION_STATUS.PARTIALLY_SUCCEEDED].includes(operation.status))throw new Error("Operation cannot be reconciled from status "+operation.status);
   if(operation.status!==OPERATION_STATUS.RECONCILING){operation=transitionOperation(operation,OPERATION_STATUS.RECONCILING,{actorRef});await this.persistOperation(operation);}
   let result;
-  try{result=await this.ports.adapter.reconcile({operation,operationRef:operation.adapterOperationRef,idempotencyKey:operation.idempotency.key});if(!result||!Array.isArray(result.items))throw new Error("Adapter reconcile must return item observations.");}
-  catch(error){operation=transitionOperation(operation,OPERATION_STATUS.UNKNOWN,{actorRef,reason:error.code??"reconciliation_unavailable",data:{message:error.message}});await this.persistOperation(operation);return operation;}
+  try{
+   result=await this.ports.adapter.reconcile({operation,operationRef:operation.adapterOperationRef,idempotencyKey:operation.idempotency.key});
+   if(!result||!Array.isArray(result.items))throw new Error("Adapter reconcile must return item observations.");
+   const expected=new Map(operation.items.map(item=>[item.id,item]));
+   const seen=new Set();
+   for(const observed of result.items){
+    if(!expected.has(observed.itemId))throw new Error("Adapter returned an unknown import item: "+observed.itemId);
+    if(seen.has(observed.itemId))throw new Error("Adapter returned a duplicate import item: "+observed.itemId);
+    seen.add(observed.itemId);
+    if(["imported","reused"].includes(observed.status)){
+     if(!observed.binding)throw new Error("Successful import item is missing its EngineResourceBinding.");
+     if(observed.binding.assetDbUrl!==expected.get(observed.itemId).targetAssetDbUrl)
+      throw new Error("Binding AssetDB URL does not match the planned target for item "+observed.itemId);
+    }
+   }
+  }catch(error){
+   operation=transitionOperation(operation,OPERATION_STATUS.UNKNOWN,{actorRef,reason:error.code??"reconciliation_unavailable",data:{message:error.message}});
+   await this.persistOperation(operation);return operation;
+  }
   const byId=new Map(result.items.map(x=>[x.itemId,x]));
-  const updatedItems=operation.items.map(item=>{const observed=byId.get(item.id);if(!observed){if(["applying","unknown"].includes(item.status))return transitionImportItem(item,"unknown");return item;}if(item.status===observed.status)return{...item,error:observed.error??null};return transitionImportItem(item,observed.status,{error:observed.error??null,bindingId:observed.binding?.id??null,observedAssetInfoDigest:observed.assetInfoDigest??null});});
-  const bindings=result.items.filter(x=>x.binding).map(x=>createEngineResourceBinding({...x.binding,createdByOperationId:operation.id,projectId:operation.projectId,engineProfileId:operation.engineProfileId,artifactVersionId:operation.artifactVersionId,representationId:operation.representationId,sourceContentDigest:operation.sourceDigest,importProfileRef:operation.importProfileRef}));
+  const updatedItems=operation.items.map(item=>{
+   const observed=byId.get(item.id);
+   if(!observed){if(["applying","unknown"].includes(item.status))return transitionImportItem(item,"unknown");return item;}
+   if(item.status===observed.status)return{...item,error:observed.error??null};
+   return transitionImportItem(item,observed.status,{error:observed.error??null,bindingId:observed.binding?.id??null,observedAssetInfoDigest:observed.assetInfoDigest??null});
+  });
+  const sourceItems=new Map(operation.items.map(item=>[item.id,item]));
+  const bindings=result.items.filter(x=>x.binding).map(x=>createEngineResourceBinding({...x.binding,
+   createdByOperationId:operation.id,projectId:operation.projectId,engineProfileId:operation.engineProfileId,
+   artifactVersionId:operation.artifactVersionId,representationId:operation.representationId,
+   sourceContentDigest:sourceItems.get(x.itemId).sourceDigest,importProfileRef:operation.importProfileRef}));
   const summary=result.unknown===true?OPERATION_STATUS.UNKNOWN:summarizeImportItems(updatedItems);operation.items=updatedItems;operation=transitionOperation(operation,summary,{actorRef,reason:result.reason??null,data:{observedItemCount:result.items.length}});
   await this.ports.unitOfWork.transaction(async()=>{await this.ports.operationRepository.save(operation);await this.ports.itemRepository.saveMany(updatedItems);if(bindings.length)await this.ports.bindingRepository.saveMany(bindings);await this.ports.evidence.append({type:"engine_import.reconciliation",operationId,capturedAt:now(),payload:result.evidence??{itemCount:result.items.length}});await this.ports.outbox.append({id:"evt:"+operation.id+":reconciled:"+operation.rowVersion,type:"engine_import."+operation.status,aggregateId:operation.id,occurredAt:now(),payload:{itemStatuses:updatedItems.map(x=>({id:x.id,status:x.status}))}});});
   if(operation.status!==OPERATION_STATUS.UNKNOWN)await this.ports.lockManager.release({lockRef:operation.lockRef,ownerRef:operation.id});
