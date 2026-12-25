@@ -20,6 +20,11 @@ export class PostgresOutboxStore implements OutboxStore {
     });
   }
 
+  async renew(input: Parameters<OutboxStore["renew"]>[0]): Promise<boolean> {
+    return this.unitOfWork.transaction(tx =>
+      new PostgresRuntimeRepository(tx).renewOutboxMessage(input));
+  }
+
   async acknowledge(input: Parameters<OutboxStore["acknowledge"]>[0]): Promise<boolean> {
     return this.unitOfWork.transaction(tx =>
       new PostgresRuntimeRepository(tx).acknowledgeOutboxMessage(input));
