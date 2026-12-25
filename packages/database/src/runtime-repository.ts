@@ -64,12 +64,13 @@ export class PostgresRuntimeRepository {
   }
 
   async claimOutboxMessages(input: {
-    ownerId: string; limit: number; leaseSeconds: number;
+    ownerId: string; limit: number; leaseSeconds: number; projectId?: string | null;
   }): Promise<ClaimedOutboxMessage[]> {
     const result=await this.tx.query(`WITH candidates AS (
       SELECT id FROM outbox_messages
       WHERE available_at<=clock_timestamp()
         AND (status='pending' OR (status='leased' AND lease_until<=clock_timestamp()))
+        AND ($4::uuid IS NULL OR project_id=$4::uuid)
       ORDER BY available_at,created_at,id
       FOR UPDATE SKIP LOCKED
       LIMIT $1
@@ -83,7 +84,7 @@ export class PostgresRuntimeRepository {
     RETURNING message.id,message.project_id,message.aggregate_type,message.aggregate_id,
       message.aggregate_version,message.message_type,message.schema_version,message.payload,
       message.attempt_count,message.lease_owner,message.lease_until,message.fencing_token`,
-    [input.limit,input.ownerId,input.leaseSeconds]);
+    [input.limit,input.ownerId,input.leaseSeconds,input.projectId??null]);
     return result.rows.map(row=>({
       id:row.id,projectId:row.project_id,aggregateType:row.aggregate_type,aggregateId:row.aggregate_id,
       aggregateVersion:Number(row.aggregate_version),messageType:row.message_type,
