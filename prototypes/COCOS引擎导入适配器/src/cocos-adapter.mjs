@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {copyFile,mkdir,readFile,realpath,stat} from "node:fs/promises";
+import {copyFile,lstat,mkdir,readFile,realpath,stat} from "node:fs/promises";
 import path from "node:path";
 
 export class AdapterError extends Error {
@@ -37,7 +37,8 @@ export class CocosEngineImportAdapter {
   async planImport({request,artifacts}){
     this.ready();
     if(request.projectRef!==this.projectRef)throw new AdapterError("project_mismatch","Project reference mismatch.");
-    if(!Array.isArray(artifacts)||artifacts.length!==request.artifactVersionRefs.length)throw new AdapterError("invalid_request","One staged representation is required per ArtifactVersion.");
+    if(sha256(request.engineTarget)!==sha256(this.engineTarget))throw new AdapterError("engine_target_mismatch","Request Engine Target differs from the connected Project profile.");
+    if(!Array.isArray(artifacts)||artifacts.length===0||artifacts.length!==request.artifactVersionRefs.length||new Set(request.artifactVersionRefs).size!==request.artifactVersionRefs.length)throw new AdapterError("invalid_request","Each unique ArtifactVersion requires exactly one staged representation.");
     const items=[];
     for(const artifact of artifacts){
       if(!request.artifactVersionRefs.includes(artifact.artifactVersionRef))throw new AdapterError("invalid_request","Unexpected ArtifactVersion.");
@@ -107,14 +108,19 @@ export class CocosEngineImportAdapter {
   resolveTarget(relative){
     if(typeof relative!=="string"||!relative||path.isAbsolute(relative))throw new AdapterError("path_forbidden","Target must be relative.");
     const normalized=path.posix.normalize(relative.replaceAll("\\\\","/"));
-    if(normalized==="."||normalized===".."||normalized.startsWith("../")||normalized.split("/").some(x=>x.startsWith("."))||
-      normalized.endsWith(".meta")||normalized.split("/").some(x=>["library",".cache",".git"].includes(x.toLowerCase())))
+    if(normalized==="."||normalized===".."||normalized.startsWith("../")||/^[a-zA-Z]:/.test(normalized)||
+      normalized.split("/").some(x=>x.startsWith("."))||normalized.endsWith(".meta")||normalized.split("/").some(x=>["library",".cache",".git"].includes(x.toLowerCase())))
       throw new AdapterError("path_forbidden","Target contains a forbidden path segment.");
     const absolute=path.resolve(this.assetRoot,...normalized.split("/"));
     if(!inside(this.assetRoot,absolute))throw new AdapterError("path_forbidden","Target escapes assets directory.");
     return {relative:normalized,absolute};
   }
+  async assertNoSymlinkEscape(absolute){
+    const root=await realpath(this.assetRoot),relative=path.relative(this.assetRoot,absolute);let current=root;
+    for(const segment of relative.split(path.sep).filter(Boolean)){current=path.join(current,segment);try{const info=await lstat(current);if(info.isSymbolicLink())throw new AdapterError("path_forbidden","Symlink path segments are not allowed inside the Cocos assets target.");}catch(e){if(e.code==="ENOENT")break;throw e;}}
+  }
   async inspectTarget(absolute,relative){
+    await this.assertNoSymlinkEscape(absolute);
     const state={digest:await fileHash(absolute),metaDigest:await fileHash(absolute+".meta"),assetInfoDigest:null,assetMetaDigest:null};
     state.exists=state.digest!==null;
     if(state.exists&&this.tools.has("assets-query-asset-info"))state.assetInfoDigest=sha256(await this.callPathTool("assets-query-asset-info",absolute));
@@ -134,7 +140,7 @@ export class CocosEngineImportAdapter {
     return sha256({projectRef:this.projectRef,engineTarget:this.engineTarget,items:values});
   }
   async performImport(item){
-    const target=this.resolveTarget(item.targetRelativePath);await mkdir(path.dirname(target.absolute),{recursive:true});
+    const target=this.resolveTarget(item.targetRelativePath);await this.assertNoSymlinkEscape(target.absolute);await mkdir(path.dirname(target.absolute),{recursive:true});
     if(this.tools.has("assets-import-asset")){
       const tool=this.tools.get("assets-import-asset");
       await this.mcp.callTool(tool.name,mapArgs(tool,{source:item.sourcePath,target:target.absolute,options:{}}));return;
