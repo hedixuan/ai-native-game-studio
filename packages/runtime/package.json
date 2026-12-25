@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./outbox-dispatcher": "./src/outbox-dispatcher.ts"
+    "./outbox-dispatcher": "./src/outbox-dispatcher.ts",
+    "./outbox-worker": "./src/outbox-worker.ts"
   },
   "scripts": {
     "check": "tsc --noEmit -p ../../tsconfig.json",
