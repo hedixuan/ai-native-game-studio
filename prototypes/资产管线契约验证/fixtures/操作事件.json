@@ -1,0 +1,12 @@
+{
+  "eventId": "event-001",
+  "source": "urn:studio:fixture-generator",
+  "operationRef": "operation-001",
+  "sequence": 1,
+  "eventType": "operation.accepted",
+  "occurredAt": "2026-12-25T08:00:00Z",
+  "observedAt": "2026-12-25T08:00:00Z",
+  "data": {
+    "requestId": "request-001"
+  }
+}
