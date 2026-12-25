@@ -77,6 +77,20 @@ COCOS 4 官方项目将 COCOS 作为引擎本身，原先 Cocos Creator 中与�
 
 **构建和导入记录绑定实际检测到的版本及 revision，不根据项目的目标名称覆盖 SDK 自己报告的版本。**
 
+### 2.3 既有 Game-Agent-Harness 验证基线
+
+本平台复用项目负责人已有的 Game-Agent-Harness（以下简称 Harness）真实 Cocos 验证成果，不重复搭建相同的引擎演示工程。详细证据映射见《COCOS 4.0.0 验证资产复用与差异映射》。
+
+已覆盖的能力包括：
+
+- Cocos 项目创建、CLI 命令实测、Web 构建、运行、停止与重跑。
+- Cocos MCP Streamable HTTP 调用、资源刷新与 AssetDB 资源查询。
+- .meta / UUID 生成、预置 UUID 保留、UUID 冲突行为及其风险。
+- assets-query-asset-info 的子资源查询，以及 cc.SpriteFrame 子资源 UUID（@f9941）识别。
+- Sprite 组件资源引用写入、刷新、重载、回读与真实构建验证。
+- 新版 Cocos CLI 命令面变更后的运行通道适配及真实引擎集成复跑。
+
+这些证据证明 Cocos 引擎能力和 Harness 的接入链路曾在真实环境中成立；它们不自动证明 AI-Native Game Studio 的 Artifact / Operation / Preview / Apply / Resource Binding 实现正确。新平台只补齐其新增边界，不重做已覆盖的引擎基础验证。
 ## 3. 官方 Cocos CLI 资源能力
 
 本次源码研究确认，官方 CLI 已包含独立的 AssetDB workspace 包，以及上层 Assets Domain。
@@ -156,6 +170,24 @@ http://127.0.0.1:9527/mcp
 - 对当前 MCP 未公开的反向依赖查询声明 dependencyInspection=partial / unsupported。
 - 后续如确实需要完整依赖分析，再通过官方扩展点增加受控工具或经评审的 CLI Adapter API；不要绕过 Cocos AssetDB 私有结构直接读取缓存数据库。
 
+### 3.5 与 Game-Agent-Harness 的能力复用边界
+
+Harness 的真实验证已覆盖资源导入底层行为和 SpriteFrame 引用链路，但与本设计目标并非完全相同的入口：
+
+| 能力 | Harness 既有证据 | 本适配器处理 |
+|---|---|---|
+| Cocos CLI / Engine 版本、项目创建、构建、运行与进程清理 | P0-01～P0-05、P3-69、P3-70 | 复用证据和环境约束；不重复做基础引擎验证 |
+| AssetDB 扫描、导入、.meta / UUID 与资源冲突行为 | P3-14 物化探针 | 复用引擎行为结论；不重写导入器 |
+| AssetDB 资源查询、SpriteFrame 子资源 UUID | P2-03 | 复用 UUID / subAsset 识别结论 |
+| SpriteFrame 场景引用、刷新、重载、回读、真实构建 | P2-03 | 复用引擎引用行为；不重复搭建相同场景演示 |
+| 新版 CLI 运行链路、真实引擎集成 | P3-69 / P3-70 | 复用当前版本基线与运行通道证据 |
+| Studio 的 assets-import-asset 调用和 assets-query-asset-meta 回查 | Harness 现有证据未明确证明这两个工具调用 | 仅在目标 CLI 确实暴露时做一次最小调用验证；否则采用受控 Staging + assets-refresh |
+| Preview / Apply、Plan Hash、ArtifactVersion 绑定、Operation Ledger、unknown 对账、部分成功恢复 | Harness 不负责 Studio 的 Artifact 生命周期 | 新平台必须验证 |
+| Studio 授权边界、目标路径约束、Workspace Revision 与 Stale Plan | Harness 的既有引擎验证不能替代平台策略 | 新平台必须验证 |
+
+**版本继承规则：** Harness P0 / P2 / P3-14 的早期证据使用 Cocos CLI 0.0.1-alpha.43 / Engine 4.0.0-alpha.35；P3-69 将运行基线升级为 CLI 0.2.0-beta.0（e683ccc80479aeda84365121f7bb5597f456c38f）与 Engine 4.0.0-beta.0（d0a696cfe63fd8d19c70d7913ba11aa641c2e3c7），P3-70 在升级后基线完成真实引擎集成复跑。引用早期证据时必须保留其原始版本，不得将它们误写成 beta.0 的直接实测；当前目标 CLI 若再升级，先做版本差异核对，不自动要求重跑全部测试。
+
+Harness 的 core/packages/cocos-adapter 主要承担 CLI 命令、版本检测和进程调用适配，不等同于本平台的 Engine Import Adapter。可复用其版本探测、命令参数验证、进程与端口安全经验；不应将其当作已实现 Studio Artifact 导入、Preview / Apply 或资源绑定的现成模块。
 ## 4. 推荐适配架构
 
 ### 4.1 主要调用链
@@ -241,11 +273,11 @@ Endpoint 仅允许本机可信连接。不可把默认 MCP 服务端口暴露到
 
 | 能力 | 第一阶段状态 | 说明 |
 |---|---|---|
-| assetImport | supported | assets-import-asset |
+| assetImport | 运行时待探测 | 最新研究快照包含 assets-import-asset；Harness beta.0 证据未明确覆盖该工具调用 |
 | assetRefresh | supported | assets-refresh |
 | assetReimport | supported | assets-reimport-asset |
 | assetInfoQuery | supported | assets-query-asset-info |
-| assetMetaQuery | supported | assets-query-asset-meta |
+| assetMetaQuery | 运行时待探测 | 最新研究快照包含 assets-query-asset-meta；Harness 既有证据未明确覆盖该工具调用 |
 | typedSubAssetLookup | supported | 通过 subAssets 选择指定 Cocos 类型 |
 | nativeDryRun | unsupported | MCP Import API 当前未提供原生导入 Dry Run |
 | adapterPreview | adapter-managed | Adapter 自行做只读检查和冲突计划 |
