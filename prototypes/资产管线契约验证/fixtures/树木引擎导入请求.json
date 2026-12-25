@@ -1,0 +1,21 @@
+{
+  "contractVersion": "0.1",
+  "requestId": "req-import-tree-001",
+  "idempotencyKey": "idem-import-tree-001",
+  "projectRef": "project:demo",
+  "engineTarget": {
+    "engineId": "engine-fixture",
+    "engineVersion": "0.1.0",
+    "platform": "desktop"
+  },
+  "artifactVersionRefs": [
+    "artifact-version:tree-v1"
+  ],
+  "importProfile": {
+    "profileRef": "profile:2d-sprite-default",
+    "profileVersion": "1.0.0"
+  },
+  "updatePolicy": "update_if_unchanged",
+  "workspaceRevision": 1,
+  "extensions": {}
+}
