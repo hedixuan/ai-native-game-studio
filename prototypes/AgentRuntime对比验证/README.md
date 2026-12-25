@@ -28,7 +28,9 @@ pnpm test
 - `src/fake-tool-runtime.ts`：权限判定与副作用记录的确定性模拟。
 - `src/fake-harness.ts`：用于验证平台契约的脚本化 Harness，不代表任何候选 SDK。
 - `src/pi-rpc-framing.ts`：按 LF 字节边界解码 Pi RPC JSONL stdout，不把 U+2028 / U+2029 当作记录分隔符。
+- `src/pi-rpc-router.ts`：按 request ID 关联异步命令响应，并将非响应记录转发为 Session Event。
 - `tests/pi-rpc-framing.test.ts`：覆盖分块输入、Unicode、CRLF、非法记录、超长记录和截断输入。
+- `tests/pi-rpc-router.test.ts`：覆盖并发响应乱序、命令错误、超时、连接关闭和未匹配响应。
 - `tests/`：基础契约测试。
 
 ## 重要限制
