@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-native-game-studio:contract:processing-request:0.1.0",
+  "title": "Processing Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "requestId",
+    "idempotencyKey",
+    "taskRunRef",
+    "inputRefs",
+    "targetSchema",
+    "recipe",
+    "mode",
+    "operations"
+  ],
+  "properties": {
+    "contractVersion": {
+      "const": "0.1"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "taskRunRef": {
+      "type": "string"
+    },
+    "inputRefs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "ref",
+          "digest"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "candidate",
+              "artifactVersion",
+              "content"
+            ]
+          },
+          "ref": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "targetSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaId",
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaId": {
+          "type": "string",
+          "format": "uri"
+        },
+        "schemaVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipeRef",
+        "recipeVersion"
+      ],
+      "properties": {
+        "recipeRef": {
+          "type": "string"
+        },
+        "recipeVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "mode": {
+      "enum": [
+        "plan",
+        "execute"
+      ]
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operationId",
+          "operationType",
+          "parameters"
+        ],
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "operationType": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  }
+}
