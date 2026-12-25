@@ -4,7 +4,11 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "check:database": "pnpm --filter @studio/database check",
-    "test:database": "pnpm --filter @studio/database test"
+    "test:database": "pnpm --filter @studio/database test",
+    "check:runtime": "pnpm --filter @studio/runtime check",
+    "test:runtime": "pnpm --filter @studio/runtime test"
   },
-  "devDependencies": { "typescript": "^5.9.3" }
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
 }
