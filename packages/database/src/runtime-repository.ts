@@ -102,6 +102,17 @@ export class PostgresRuntimeRepository {
     }));
   }
 
+  async renewOutboxMessage(input: {
+    messageId: string; ownerId: string; fencingToken: number; leaseSeconds: number;
+  }): Promise<boolean> {
+    const result=await this.tx.query(`UPDATE outbox_messages SET
+      lease_until=clock_timestamp()+make_interval(secs=>$4::double precision)
+      WHERE id=$1 AND status='leased' AND lease_owner=$2 AND fencing_token=$3
+        AND lease_until>clock_timestamp()`,
+    [input.messageId,input.ownerId,input.fencingToken,input.leaseSeconds]);
+    return result.rowCount===1;
+  }
+
   async acknowledgeOutboxMessage(input: {
     messageId: string; ownerId: string; fencingToken: number;
   }): Promise<boolean> {
