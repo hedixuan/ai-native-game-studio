@@ -15,6 +15,7 @@ export type OutboxMessage = {
 
 export interface OutboxStore {
   claim(input: { ownerId: string; limit: number; leaseSeconds: number; projectId?: string | null }): Promise<OutboxMessage[]>;
+  renew(input: { messageId: string; ownerId: string; fencingToken: number; leaseSeconds: number }): Promise<boolean>;
   acknowledge(input: { messageId: string; ownerId: string; fencingToken: number }): Promise<boolean>;
   retry(input: {
     messageId: string;
@@ -30,6 +31,7 @@ export type HandlerContext = {
   messageId: string;
   consumerName: string;
   attempt: number;
+  signal: AbortSignal;
 };
 
 export type OutboxHandler = (message: OutboxMessage, context: HandlerContext) => Promise<void>;
@@ -110,14 +112,49 @@ export class OutboxDispatcher {
       return saved ? "unhandled" : "leaseLost";
     }
 
+    const controller = new AbortController();
+    let leaseLost = false;
+    let renewal = Promise.resolve();
+    const heartbeat = setInterval(() => {
+      renewal = renewal.then(async () => {
+        if (leaseLost) return;
+        try {
+          const renewed = await this.store.renew({
+            messageId: message.id,
+            ownerId: options.ownerId,
+            fencingToken: message.fencingToken,
+            leaseSeconds: options.leaseSeconds,
+          });
+          if (!renewed) {
+            leaseLost = true;
+            controller.abort(new Error("Outbox lease ownership was lost."));
+          }
+        } catch {
+          leaseLost = true;
+          controller.abort(new Error("Outbox lease renewal failed."));
+        }
+      });
+    }, Math.max(250, Math.floor(options.leaseSeconds * 1000 / 3)));
+    heartbeat.unref?.();
+
+    let handlerError: unknown;
     try {
       await handler(message, {
         messageId: message.id,
         consumerName: options.consumerName,
         attempt: message.attemptCount,
+        signal: controller.signal,
       });
     } catch (error) {
-      const failure = this.classifyFailure(error);
+      handlerError = error;
+    } finally {
+      clearInterval(heartbeat);
+      await renewal;
+    }
+
+    if (leaseLost) return "leaseLost";
+    if (handlerError !== undefined) {
+      const failure = this.classifyFailure(handlerError);
       const deadLetter = !failure.retryable || message.attemptCount >= options.maxAttempts;
       const delay = deadLetter ? 0 : this.retryDelay(message.attemptCount, options);
       const saved = await this.store.retry({
@@ -125,7 +162,7 @@ export class OutboxDispatcher {
         ownerId: options.ownerId,
         fencingToken: message.fencingToken,
         availableAt: new Date(this.now() + delay).toISOString(),
-        error: errorDetails(error, failure.code),
+        error: errorDetails(handlerError, failure.code),
         deadLetter,
       });
       if (!saved) return "leaseLost";
