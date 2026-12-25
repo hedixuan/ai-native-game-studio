@@ -138,6 +138,7 @@ export class OutboxDispatcher {
     heartbeat.unref?.();
 
     let handlerError: unknown;
+    let handlerFailed = false;
     try {
       await handler(message, {
         messageId: message.id,
@@ -146,6 +147,7 @@ export class OutboxDispatcher {
         signal: controller.signal,
       });
     } catch (error) {
+      handlerFailed = true;
       handlerError = error;
     } finally {
       clearInterval(heartbeat);
@@ -153,7 +155,7 @@ export class OutboxDispatcher {
     }
 
     if (leaseLost) return "leaseLost";
-    if (handlerError !== undefined) {
+    if (handlerFailed) {
       const failure = this.classifyFailure(handlerError);
       const deadLetter = !failure.retryable || message.attemptCount >= options.maxAttempts;
       const delay = deadLetter ? 0 : this.retryDelay(message.attemptCount, options);
