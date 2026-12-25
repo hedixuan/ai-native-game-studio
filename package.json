@@ -1,0 +1,10 @@
+{
+  "name": "ai-native-game-studio",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "check:database": "pnpm --filter @studio/database check",
+    "test:database": "pnpm --filter @studio/database test"
+  },
+  "devDependencies": { "typescript": "^5.9.3" }
+}

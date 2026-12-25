@@ -1,0 +1,56 @@
+name: Platform Database Persistence
+on:
+  push:
+    branches: [main]
+    paths:
+      - "migrations/**"
+      - "packages/database/**"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/platform-database-persistence.yml"
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "packages/database/**"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/platform-database-persistence.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  persistence:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: studio
+          POSTGRES_PASSWORD: studio_test
+          POSTGRES_DB: studio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studio -d studio_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://studio:studio_test@localhost:5432/studio_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.28.0"
+      - run: pnpm install --no-frozen-lockfile
+      - name: Apply schema migrations
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_platform_foundation.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_engine_import_events_and_binding_identity.sql
+      - run: pnpm check:database
+      - run: pnpm test:database
