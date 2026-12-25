@@ -99,3 +99,20 @@ test("MCP client initializes a session and lists tools",async()=>{
  await client.initialize();assert.deepEqual(await client.listTools(),[]);
  assert.deepEqual(seen,["initialize","notifications/initialized","tools/list"]);assert.equal(client.sessionId,"sid");
 });
+
+test("rejects symlinked target directories that escape the Cocos assets root",async t=>{
+ const {adapter,stagedFile,projectRoot}=await setup(t);
+ const outside=path.join(projectRoot,"outside");await mkdir(outside,{recursive:true});
+ await mkdir(path.join(projectRoot,"assets/trees"),{recursive:true});
+ const {symlink}=await import("node:fs/promises");
+ await symlink(outside,path.join(projectRoot,"assets/trees/linked"));
+ const requestCopy={...request,artifactVersionRefs:["artifact-version:tree-v1"]};
+ await assert.rejects(()=>adapter.planImport({request:requestCopy,artifacts:[{artifactVersionRef:"artifact-version:tree-v1",
+  stagedFile,sha256:sha256(bytes),targetRelativePath:"trees/linked/tree.png"}]}),e=>e.code==="path_forbidden");
+});
+test("rejects an Engine Target that differs from the connected project profile",async t=>{
+ const {adapter,stagedFile}=await setup(t);
+ const requestCopy={...request,engineTarget:{...request.engineTarget,engineVersion:"4.0.0-beta.1"}};
+ await assert.rejects(()=>adapter.planImport({request:requestCopy,artifacts:[{artifactVersionRef:"artifact-version:tree-v1",
+  stagedFile,sha256:sha256(bytes),targetRelativePath:"trees/tree.png"}]}),e=>e.code==="engine_target_mismatch");
+});
