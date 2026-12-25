@@ -30,7 +30,7 @@ Studio 应把 Harness 的代码、验证报告和证据作为既有工程资产�
 ### 2.1 已证实的关键引擎事实
 
 - Cocos AssetDB 负责工程资源的导入产物、.meta 和 UUID 管理。
-- 缺失 .meta 时 AssetDB 会生成 UUID；预置 UUID 可以保留；发生 UUID 冲突时可能改写后来者 UUID，进而破坏场景引用。因此平台不得自行制造 UUID，也不能把冲突当作无害重命名。
+- 缺失 .meta 时 AssetDB 会生成 UUID；预置 UUID 可以保留；发生 UUID 冲突时可能改写后来者 UUID，进而破坏场景引用。因此平台不得自行制造 UUID，也不能把冲突当作无害重命名。需要保留版本限定：P3-14 早期探针观察到 no-meta 场景引用失配，但 P3-69 在 beta.0 基线抽样时未复现原报告的 UUID 漂移；“缺失 .meta 会触发引擎分配 UUID”可以继承，“每次缺失 .meta 都必然造成场景断链”不能作为普遍结论。
 - PNG 图片可能同时产生父资源和类型化子资源。Harness 实测 assets-query-asset-info 可返回 cc.SpriteFrame（@f9941）和 cc.Texture2D（@6c48a）子资源；Sprite 组件应绑定正确的 SpriteFrame 子资源 UUID，而不是盲用父资源 UUID。
 - MCP 对 spriteFrame 和 clickEvents 的部分写操作曾出现“返回成功但回读未改变”的静默失败。Harness 采用场景文件受控补丁、assets-refresh、重载和强制回读的方式验证实际结果。Studio 不应只凭 MCP 成功响应就认定副作用成功。
 - Cocos 构建退出码不能作为唯一成功标准；Harness 记录过上游构建内部失败仍返回 0 的情况。需要检查预期产物和关键资源映射。
@@ -42,7 +42,7 @@ Harness 的验证不是在一个从未变化的引擎版本上完成，必须按
 | 阶段 | Cocos CLI | Cocos Engine | 证据用途 |
 |---|---|---|---|
 | P0 / P2-03 / P3-14 早期验证 | 0.0.1-alpha.43，早期提交 1d854e9 | 4.0.0-alpha.35，47ebc462e51dc768c6e7f005f29ccc577080de40 | 资源查询、SpriteFrame 引用和 AssetDB 行为的原始实测基线 |
-| P3-69 升级后 | 0.2.0-beta.0，e683ccc80479aeda84365121f7bb5597f456c38f | 4.0.0-beta.0，d0a696cfe63fd8d19c70d7913ba11aa641c2e3c7 | 当前 Harness 运行链路基线；P3-69 对旧证据逐项标注仍适用 / 待复核 / 已失效 |
+| P3-69 升级后 | 0.2.0-beta.0，e683ccc80479aeda84365121f7bb5597f456c38f | 4.0.0-beta.0，d0a696cfe63fd8d19c70d7913ba11aa641c2e3c7 | 当前 Harness 运行链路基线；P3-69 裁定 P2-03、P3-14 主链路仍适用，但 no-meta UUID 漂移未复现 |
 | P3-70 | 同上 | 同上 | beta.0 基线下真实运行通道集成与独立复跑 |
 
 版本规则：
