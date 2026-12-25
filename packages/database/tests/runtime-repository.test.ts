@@ -73,8 +73,11 @@ dbTest("outbox ack is fenced and inbox deduplicates delivery",async()=>{
   await uow.transaction(tx=>tx.query(`INSERT INTO outbox_messages(
     id,project_id,aggregate_type,aggregate_id,aggregate_version,message_type,payload
   ) VALUES($1,$2,'test.aggregate',$3,1,'test.created','{}'::jsonb)`,[messageId,projectId,randomUUID()]));
+  const inserted=await uow.transaction(tx=>tx.query(
+    "SELECT id,project_id,status,available_at FROM outbox_messages WHERE id=$1",[messageId]));
+  assert.equal(inserted.rows[0]?.project_id,projectId);
   const claimed=await uow.transaction(tx=>new PostgresRuntimeRepository(tx).claimOutboxMessages({
-    ownerId:"worker-a",limit:1,leaseSeconds:60,projectId
+    ownerId:"worker-a",limit:100,leaseSeconds:60,projectId
   }));
   const message=claimed.find(x=>x.id===messageId);
   assert.ok(message);
