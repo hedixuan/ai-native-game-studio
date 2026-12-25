@@ -86,6 +86,11 @@ dbTest("binding identity allows history but only one active owner",async()=>{
   })),null);
   await uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([
     makeBinding(op,{id:randomUUID(),lifecycleState:"superseded"})]));
+  const activeReplacement = makeBinding(op,{id:randomUUID()});
+  await uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([activeReplacement]));
+  assert.equal((await uow.transaction(tx=>new PostgresEngineImportRepository(tx).findActiveBindingByIdentity({
+    projectId:op.projectId,engineProfileId:op.engineProfileId,assetDbUrl:activeReplacement.assetDbUrl
+  })))?.id,activeReplacement.id);
   await assert.rejects(()=>uow.transaction(tx=>new PostgresEngineImportRepository(tx).insertBindings([
     makeBinding(op,{id:randomUUID()})])),/Unique constraint conflict/);
 });
