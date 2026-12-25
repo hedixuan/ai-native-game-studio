@@ -1,7 +1,7 @@
 # Workflow Runtime 技术选型
 
 > 文档状态：候选方案比较
-> 版本：0.1.0
+> 版本：0.2.0
 > 更新日期：2026-12-25
 
 ## 1. 选型目标
@@ -64,6 +64,20 @@ Temporal 的 TypeScript SDK 允许使用 async / await 编写 Workflow 和 Activ
 - Temporal Web UI 不能代替平台自有的 Workflow 可视化工作台。
 
 **关键边界：** Temporal Workflow ID 可映射 WorkflowRun ID；Temporal Activity 负责调用平台 Application Service 或受控 Adapter。平台数据库仍是 Project、Task、Artifact、Approval 和 Acceptance 的权威来源。
+
+
+### 4.1 Temporal Worker 版本化的实施约束
+
+Temporal 的 Workflow 必须满足确定性重放。Workflow 代码发生会改变 Command 序列的变更时，不能直接假设旧执行可由新 Worker 无缝接管。
+
+当前官方文档同时提供 Worker Versioning 与 Patching 两类演进方式。若原型采用 Temporal，必须使用当前受支持的 Worker Deployment Version / Workflow Pinning 方案验证版本隔离；不得依赖旧版实验性 Worker Versioning 配置。若部署环境无法采用版本化 Worker，再评估 Patching，并将历史兼容代码的保留周期纳入维护成本。
+
+平台的 Workflow Definition Version 与 Temporal Worker Deployment Version 是两个独立版本：
+- 平台 Definition Version 固定用户设计的节点、边、参数和业务语义。
+- Temporal Worker Version 固定执行这些定义的编译器 / Runtime 代码版本。
+- 启动 WorkflowRun 时必须同时固定两类引用，避免只固定图定义却无法重现执行代码。
+
+Temporal Event History 仍然只是执行恢复依据，不替代平台 WorkflowRun、WorkflowNodeRun、Audit 或 Evidence。
 
 ## 5. Restate
 
