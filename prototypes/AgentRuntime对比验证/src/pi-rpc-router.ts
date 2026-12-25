@@ -83,7 +83,7 @@ export class PiRpcResponseRouter {
     };
 
     try {
-      const sent = send(message + "\\n");
+      const sent = send(message + "\n");
       if (sent && typeof sent.then === "function") {
         void sent.catch(failSend);
       }
