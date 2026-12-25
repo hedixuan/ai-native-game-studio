@@ -89,7 +89,7 @@
 
 ### 6.1 Pi SDK
 
-Pi 定位为可定制的 Agent Harness，支持交互式 CLI、自动化 JSON / Print 模式、RPC 和 TypeScript SDK。它提供 Extensions、Skills、Prompt Templates 和 Themes，适合围绕编码 Agent 构建自己的工作流。
+Pi 定位为可定制的 Agent Harness，支持交互式 CLI、自动化 JSON / Print 模式、RPC 和 TypeScript SDK。当前验证基线采用 npm 包 `@earendil-works/pi-coding-agent@1.11.0`（MIT）；官方 SDK 文档要求 Node.js / Bun 宿主，当前包安装要求 Node.js 22.19+。它提供 Extensions、Skills、Prompt Templates 和 Themes，适合围绕编码 Agent 构建自己的工作流。
 
 优点：
 - TypeScript / Node 生态，适合项目执行节点。
@@ -107,7 +107,7 @@ Pi 定位为可定制的 Agent Harness，支持交互式 CLI、自动化 JSON / 
 
 ### 6.2 OpenAI Agents SDK TypeScript
 
-官方 SDK 提供 Agent Loop、Tools、MCP、Handoffs、Guardrails、Sessions、Human-in-the-loop、Sandbox Agents 和 Tracing。npm 当前发布线为 0.25.x，MIT License。
+官方 SDK 提供 Agent Loop、Tools、MCP、Handoffs、Guardrails、Sessions、Human-in-the-loop、Sandbox Agents 和 Tracing。当前验证基线采用 npm 包 `@openai/agents@0.25.0`，MIT License。
 
 优点：
 - 原生 TypeScript，抽象相对少。
@@ -253,7 +253,7 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 - LangGraph Checkpointers：https://docs.langchain.com/oss/javascript/langgraph/checkpointers
 - LiteLLM Gateway：https://docs.litellm.ai/docs/simple_proxy
 
-- Pi RPC Mode：https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
+- Pi SDK：https://docs.earendil.com/pi/latest/sdk\n- Pi RPC Mode：https://docs.earendil.com/pi/latest/rpc
 - OpenAI Agents SDK TypeScript：https://openai.github.io/openai-agents-js/
 - OpenAI Agents SDK Human-in-the-loop：https://openai.github.io/openai-agents-js/guides/human-in-the-loop/
 - OpenAI Agents SDK MCP：https://openai.github.io/openai-agents-js/guides/mcp/
