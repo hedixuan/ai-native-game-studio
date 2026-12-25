@@ -49,7 +49,7 @@ export class PiRpcResponseRouter {
     return this.#pending.size;
   }
 
-  request(
+  async request(
     command: string,
     params: Record<string, unknown>,
     send: (line: string) => void | Promise<void>,
@@ -84,7 +84,7 @@ export class PiRpcResponseRouter {
 
     try {
       const sent = send(message + "\n");
-      if (sent && typeof sent.then === "function") {
+      if (sent && typeof (sent as Promise<void>).then === "function") {
         void sent.catch(failSend);
       }
     } catch (error) {
