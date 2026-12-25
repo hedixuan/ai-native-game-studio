@@ -1,7 +1,7 @@
 # Agent Runtime 与模型接入技术选型
 
 > 文档状态：推荐方案待裁定
-> 版本：0.1.0
+> 版本：0.2.0
 > 更新日期：2026-12-25
 
 ## 1. 选型目标
@@ -158,6 +158,20 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 - 使用 AI Gateway 会增加外部服务依赖；平台可以选择 Provider 包直连供应商。
 
 **判断：** 优先作为模型协议适配层进入原型验证；是否采用 Harness Adapter 要逐个验证。
+
+
+### 6.5 AI SDK 7.1 的近期变化与采用边界
+
+截至 2026-12-25，AI SDK 已发布 7.1。它增加了运行中 Agent steering、工具并发控制、流错误恢复、跨进程 Trace 关联、WorkflowAgent Durable Run，以及更多 Harness Adapter。其固定发布节奏为每月 minor、每年 major。
+
+需要特别注意：
+- Harness Adapter 属于较新的集成层，官方仍提示接口可能发生破坏性变化；2026-12-17 的迁移说明要求升级 Harness 与 Adapter v2，并指出 v1 Session 不能直接恢复到 v2。
+- 因此，AI SDK 7.1 的 Provider / Core API 与 Harness Adapter 必须分开评估。前者可以作为模型协议层候选，后者暂不成为平台核心运行时契约。
+- 即使采用 HarnessAgent，平台仍必须控制 AgentRun 生命周期、工具授权、Sandbox Profile、凭据注入、审计和 Artifact 提交。
+- `WorkflowAgent` 提供的 Durable Run 也不能自动替代平台业务 Workflow；需要验证其恢复语义、外部副作用边界以及与平台 WorkflowRun 的映射。
+- 不应仅凭适配器数量增加就推断任意 Harness 的事件、会话、取消和权限语义完全等价。
+
+**更新后的判断：** AI SDK 7.1 作为 Provider / Core Adapter 的候选优先级保持；Harness Adapter 作为实验性互操作层，不作为首发架构依赖。首发仍只选一个主要 Harness，另一个仅作为对照原型。
 
 ## 7. Model Gateway 选型
 
