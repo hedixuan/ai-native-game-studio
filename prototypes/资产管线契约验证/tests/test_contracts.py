@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 from contract_harness import (
     ContractError,
@@ -28,7 +28,7 @@ def validate_fixture(schema_name: str, fixture_name: str):
     schema = load_json(SCHEMA_DIR / schema_name)
     fixture = load_json(FIXTURE_DIR / fixture_name)
     Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
     errors = list(validator.iter_errors(fixture))
     return errors
 
@@ -50,8 +50,30 @@ class SchemaContractTests(unittest.TestCase):
     def test_adapter_descriptor_and_event_are_valid(self):
         descriptor_schema = load_json(SCHEMA_DIR / "适配器能力描述.schema.json")
         event_schema = load_json(SCHEMA_DIR / "适配器操作事件.schema.json")
-        Draft202012Validator(descriptor_schema).validate(load_json(FIXTURE_DIR / "适配器描述.json"))
-        Draft202012Validator(event_schema).validate(load_json(FIXTURE_DIR / "操作事件.json"))
+        Draft202012Validator(descriptor_schema, format_checker=FormatChecker()).validate(load_json(FIXTURE_DIR / "适配器描述.json"))
+        Draft202012Validator(event_schema, format_checker=FormatChecker()).validate(load_json(FIXTURE_DIR / "操作事件.json"))
+
+    def test_generation_processing_and_import_requests_are_valid(self):
+        cases = [
+            ("生成请求.schema.json", "树木生成请求.json"),
+            ("加工请求.schema.json", "树木处理请求.json"),
+            ("引擎导入请求.schema.json", "树木引擎导入请求.json"),
+        ]
+        for schema_name, fixture_name in cases:
+            with self.subTest(schema=schema_name):
+                schema = load_json(SCHEMA_DIR / schema_name)
+                fixture = load_json(FIXTURE_DIR / fixture_name)
+                Draft202012Validator(schema, format_checker=FormatChecker()).validate(fixture)
+
+    def test_static_sprite_manifest_is_valid(self):
+        schema = load_json(SCHEMA_DIR / "2D-Sprite.schema.json")
+        fixture = load_json(FIXTURE_DIR / "静态树木Sprite.manifest.json")
+        Draft202012Validator(schema, format_checker=FormatChecker()).validate(fixture)
+
+    def test_sprite_animation_schema_accepts_animation_manifest(self):
+        schema = load_json(SCHEMA_DIR / "2D-Sprite-动画.schema.json")
+        fixture = load_json(FIXTURE_DIR / "行走动画.manifest.json")
+        Draft202012Validator(schema, format_checker=FormatChecker()).validate(fixture)
 
 
 class AdapterContractTests(unittest.TestCase):
