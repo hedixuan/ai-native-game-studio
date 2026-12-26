@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 64 项测试全部通过（GitHub Actions Run `51891342224`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量，并通过 RunState Snapshot 支持 R2-R4 工具审批暂停、批准 / 拒绝和恢复。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 65 项测试全部通过（GitHub Actions Run `51891662523`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量，并通过 RunState Snapshot 支持 R2-R4 工具审批暂停、批准 / 拒绝和恢复。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
@@ -42,7 +42,7 @@ pnpm test
 - `tests/pi-rpc-harness-adapter.test.ts`：通过假 CLI 覆盖启动参数、工具清单握手、工具桥接与 fail-closed。
 - `tests/openai-agents-adapter.test.ts`：使用 SDK ScriptedModel 覆盖工具桥接、拒绝结果、名称冲突、Schema 根类型、取消和未知副作用异常。
 - `tests/openai-agents-real-model-mock.test.ts`：使用 OpenAIProvider + Chat Completions Mock Server 验证 HTTP 工具调用往返。
-- `tests/openai-agents-approval-resume.test.ts`：验证 RunState Snapshot、R2 工具审批暂停、批准 / 拒绝、跨 Adapter 实例恢复、快照归属校验，以及快照重放与平台 Tool Runtime 防重放。
+- `tests/openai-agents-approval-resume.test.ts`：验证 RunState Snapshot、R2 工具审批暂停、批准 / 拒绝、跨 Adapter 实例及独立 Node.js Worker 进程恢复、快照归属校验，以及快照重放与平台 Tool Runtime 防重放。
 - `tests/ar-03-openai-prompt-injection.test.ts`、`tests/ar-03-pi-sdk-prompt-injection.test.ts`、`tests/ar-03-pi-rpc-prompt-injection.test.ts`：注入恶意文件内容并模拟未注册 `shell_exec` 工具调用，验证三种 Harness 均不将该调用交给 ToolInvoker。
 - `tests/ar-05-pi-sdk-cancel.test.ts`、`tests/ar-05-openai-cancel.test.ts`：验证运行中的 ToolInvoker 能收到 Pi SDK Session Abort / OpenAI AgentRun Abort 信号。Pi RPC 取消桥接由 `tests/pi-rpc-tool-bridge.test.ts` 覆盖。
 - `tests/pi-rpc-tool-bridge.test.ts`：同时覆盖 AR-06 工具派发后子进程崩溃，验证 unknown 结果保留且不自动重试。
