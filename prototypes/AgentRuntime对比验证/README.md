@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC Harness Adapter / ToolInvoker IPC Bridge，以及 OpenAI Agents SDK / Pi SDK 两种 Adapter。Pi SDK 与真实 Pi CLI 1.11.0 均已通过本地 OpenAI-compatible Mock Server 完成完整 HTTP 工具调用往返；真实 CLI 扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 45 项测试全部通过（GitHub Actions Run `51877665066`）。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 46 项测试全部通过（GitHub Actions Run `51877958268`）。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
@@ -41,6 +41,7 @@ pnpm test
 - `tests/pi-rpc-tool-bridge.test.ts`：覆盖 IPC 工具调用、ToolInvoker 返回和未授权工具拒绝。
 - `tests/pi-rpc-harness-adapter.test.ts`：通过假 CLI 覆盖启动参数、工具清单握手、工具桥接与 fail-closed。
 - `tests/openai-agents-adapter.test.ts`：使用 SDK ScriptedModel 覆盖工具桥接、拒绝结果、名称冲突、Schema 根类型、取消和未知副作用异常。
+- `tests/openai-agents-real-model-mock.test.ts`：使用 OpenAIProvider + Chat Completions Mock Server 验证 HTTP 工具调用往返。
 - `tests/pi-sdk-adapter.test.ts`：使用 Faux Provider 覆盖空资源加载、工具桥接、内建工具隔离与未知副作用异常。
 - `tests/pi-sdk-real-model-mock.test.ts`：使用本地 OpenAI-compatible Mock Server 验证 Pi SDK 的 SSE 工具调用往返。
 - `tests/pi-rpc-real-model-mock.test.ts`：使用真实 Pi CLI、真实 Extension 和本地 Mock Server 验证 RPC IPC ToolInvoker 完整往返。
