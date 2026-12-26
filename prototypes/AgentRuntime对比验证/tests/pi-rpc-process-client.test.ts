@@ -7,7 +7,7 @@ import { PiRpcProcessClient } from "../src/pi-rpc-process-client.ts";
 
 const fakeRpcScript = String.raw`
 let buffer = Buffer.alloc(0);
-process.stderr.write("fake-pi-rpc-ready\\n");
+process.stderr.write("fake-pi-rpc-ready\n");
 process.stdin.on("data", (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
   while (true) {
@@ -23,12 +23,12 @@ process.stdin.on("data", (chunk) => {
       command: command.type,
       success: true,
       data
-    }) + "\\n");
+    }) + "\n");
     if (command.type === "get_state") {
       respond({ isStreaming: false });
     } else if (command.type === "prompt") {
       respond({ disposition: "started" });
-      process.stdout.write(JSON.stringify({ type: "agent_settled", aborted: false }) + "\\n");
+      process.stdout.write(JSON.stringify({ type: "agent_settled", aborted: false }) + "\n");
     } else if (command.type === "abort") {
       respond({});
     } else if (command.type === "never") {
