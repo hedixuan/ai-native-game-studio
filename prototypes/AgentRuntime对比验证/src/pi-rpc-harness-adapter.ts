@@ -100,6 +100,8 @@ export function buildPiRpcCliArgs(input: {
     "--no-prompt-templates",
     "--no-themes",
     "--no-context-files",
+    "--append-system-prompt",
+    "Use only the explicitly provided platform tools. If a tool returns status unknown, do not retry it; report that reconciliation is required. If a tool returns rejected or failed, explain the result without attempting another execution path.",
     "--provider", input.provider,
     "--model", input.modelId,
     "--thinking", input.thinkingLevel,
@@ -283,6 +285,7 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
             break;
           case "extension_error":
             active.fatalError = new Error("pi_rpc_extension_error");
+            void client.abort().catch(() => undefined);
             break;
         }
       });
@@ -309,6 +312,7 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
             );
           },
           onDispatchUnknown(toolCallId, toolName) {
+            outcomesByCallId.add(toolCallId);
             emit("tool.failed", "harness", {
               toolCallId,
               toolName,
@@ -388,7 +392,10 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
     this.#disposed = true;
     await Promise.allSettled(
       [...this.#activeRuns.values()].map(async (active) => {
-        if (active.client) await active.client.dispose();
+        if (active.client) {
+          await active.client.abort().catch(() => undefined);
+          await active.client.dispose();
+        }
       }),
     );
   }
