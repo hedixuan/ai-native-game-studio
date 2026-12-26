@@ -5,14 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   fauxAssistantMessage,
-  fauxProvider,
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import {
-  registerApiProvider,
-  unregisterApiProviders,
-} from "@earendil-works/pi-ai/compat";
+import { registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { EmptyPiResourceLoader, PiSdkAdapter } from "../src/pi-sdk-adapter.ts";
 import type {
   ToolCallContext,
@@ -56,8 +52,8 @@ async function withPiFixture(
   run: (fixture: {
     cwd: string;
     agentDir: string;
-    model: NonNullable<ReturnType<ReturnType<typeof fauxProvider>["getModel"]>>;
-    faux: ReturnType<typeof fauxProvider>;
+    model: NonNullable<ReturnType<ReturnType<typeof registerFauxProvider>["getModel"]>>;
+    faux: ReturnType<typeof registerFauxProvider>;
   }) => Promise<void>,
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-sdk-adapter-"));
@@ -66,15 +62,13 @@ async function withPiFixture(
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
 
-  const faux = fauxProvider({ tokensPerSecond: 100 });
-  const sourceId = `pi-sdk-test-${root}`;
-  registerApiProvider(faux.provider, sourceId);
+  const faux = registerFauxProvider({ tokensPerSecond: 100 });
   try {
     const model = faux.getModel();
     if (!model) throw new Error("faux_model_unavailable");
     await run({ cwd, agentDir, model, faux });
   } finally {
-    unregisterApiProviders(sourceId);
+    faux.unregister();
     await rm(root, { recursive: true, force: true });
   }
 }
