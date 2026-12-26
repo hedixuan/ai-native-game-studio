@@ -131,6 +131,10 @@ async function waitForBridgeReady(
   }
 }
 
+function getFatalError(active: ActiveRpcRun): Error | undefined {
+  return active.fatalError;
+}
+
 function extractAssistantText(event: Record<string, unknown>): string | undefined {
   if (event.type !== "message_end" || !event.message || typeof event.message !== "object") {
     return undefined;
@@ -397,9 +401,10 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
 
       await client.promptAndWait(request.prompt);
 
-      if (active.fatalError) {
-        emit("run.interrupted", "harness", { reason: active.fatalError.message });
-        return { status: "interrupted", error: active.fatalError.message };
+      const fatalError = getFatalError(active);
+      if (fatalError) {
+        emit("run.interrupted", "harness", { reason: fatalError.message });
+        return { status: "interrupted", error: fatalError.message };
       }
       if (active.cancelReason || settledAborted || this.#disposed) {
         const reason = active.cancelReason ?? "pi_rpc_agent_run_aborted";
@@ -412,8 +417,9 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
       });
       return { status: "completed", output: lastAssistantText };
     } catch (error) {
-      if (active.cancelReason || this.#disposed || active.fatalError) {
-        const reason = active.cancelReason ?? active.fatalError?.message ?? "harness_disposed";
+      const fatalError = getFatalError(active);
+      if (active.cancelReason || this.#disposed || fatalError) {
+        const reason = active.cancelReason ?? fatalError?.message ?? "harness_disposed";
         emit("run.interrupted", "harness", { reason });
         return { status: "interrupted", error: reason };
       }
