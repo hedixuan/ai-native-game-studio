@@ -344,3 +344,54 @@ test("rejects a serialized RunState snapshot bound to a different project", asyn
     await server.close();
   }
 });
+
+test("documents that a RunState snapshot is replayable and requires platform one-time approval consumption", async () => {
+  const { server, provider, adapter } = await createHarness("The model completed.");
+  const operationIds = ["replay-operation-1", "replay-operation-2"];
+  let invocations = 0;
+  const toolInvoker: ToolInvoker = {
+    async invoke() {
+      const index = invocations++;
+      return {
+        status: "succeeded",
+        value: { invocation: index + 1 },
+        operationId: operationIds[index] ?? "unexpected-replay",
+      };
+    },
+  };
+  const approval = [{
+    toolCallId: "call_mock_1",
+    decision: "approve" as const,
+    approvalRef: "single-use-approval-ref",
+    planHash: "plan-replay",
+    workspaceRevision: "revision-replay",
+  }];
+
+  try {
+    const paused = await adapter.start(makeRequest(toolInvoker, () => undefined));
+    assert.equal(paused.status, "paused");
+    const persistedSnapshot = JSON.parse(JSON.stringify(paused.snapshot!)) as NonNullable<typeof paused.snapshot>;
+
+    const firstResume = await adapter.resume(
+      makeRequest(toolInvoker, () => undefined, approval),
+      persistedSnapshot,
+    );
+    assert.equal(firstResume.status, "completed");
+    assert.equal(invocations, 1);
+
+    // RunState serialization is not a one-time token. Replaying the same snapshot
+    // can re-enter the tool callback; the platform Approval / Operation stores
+    // must atomically consume approvalRef and deduplicate the operation.
+    const replay = await adapter.resume(
+      makeRequest(toolInvoker, () => undefined, approval),
+      persistedSnapshot,
+    );
+    assert.equal(replay.status, "completed");
+    assert.equal(invocations, 2);
+    assert.equal(server.requests.length, 3);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
