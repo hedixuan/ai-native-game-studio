@@ -66,7 +66,7 @@ export class PiRpcProcessClient {
   }
 
   get isRunning(): boolean {
-    return this.#started && this.#child !== undefined && this.#child.exitCode === null;
+    return this.#started && this.#child !== undefined && this.#child.exitCode === null && this.#child.signalCode === null;
   }
 
   subscribe(listener: (event: Record<string, unknown>) => void): () => void {
@@ -100,6 +100,7 @@ export class PiRpcProcessClient {
     });
 
     stdout.on("data", (chunk: Buffer) => this.#handleStdout(chunk));
+    stdout.on("error", (error) => this.#fatal(error));
     stdout.on("end", () => {
       try {
         this.#decoder.end();
@@ -110,6 +111,7 @@ export class PiRpcProcessClient {
     stderr.on("data", (chunk: Buffer) => {
       this.#stderrTail = (this.#stderrTail + chunk.toString("utf8")).slice(-65_536);
     });
+    stderr.on("error", (error) => this.#fatal(error));
 
     child.once("error", (error) => {
       this.#fatal(error);
@@ -118,6 +120,7 @@ export class PiRpcProcessClient {
       this.#router.close(
         `pi_rpc_process_closed:code=${String(code)}:signal=${String(signal)}`,
       );
+      this.#publishEvent({ type: "process_closed", code, signal });
       this.#resolveClose?.({ code, signal });
     });
 
@@ -159,10 +162,17 @@ export class PiRpcProcessClient {
 
     const events: Record<string, unknown>[] = [];
     let resolveSettled!: () => void;
-    const settled = new Promise<void>((resolve) => { resolveSettled = resolve; });
+    let rejectSettled!: (error: Error) => void;
+    const settled = new Promise<void>((resolve, reject) => {
+      resolveSettled = resolve;
+      rejectSettled = reject;
+    });
     const unsubscribe = this.subscribe((event) => {
       events.push(event);
       if (event.type === "agent_settled") resolveSettled();
+      if (event.type === "process_closed") {
+        rejectSettled(new Error("pi_rpc_process_closed_before_agent_settled"));
+      }
     });
 
     try {
@@ -178,8 +188,9 @@ export class PiRpcProcessClient {
       }
 
       if (data.disposition === "queued") {
-        // A fresh, non-streaming session should not queue. Do not mistake an
-        // earlier run's agent_settled event for completion of this prompt.
+        // A fresh, non-streaming session should not queue. Abort rather than
+        // leave an unobserved prompt running in the child process.
+        await this.abort();
         throw new Error("pi_rpc_prompt_unexpectedly_queued");
       }
 
