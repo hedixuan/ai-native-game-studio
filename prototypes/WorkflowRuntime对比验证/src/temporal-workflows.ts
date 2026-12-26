@@ -2,6 +2,7 @@ import {
   ActivityCancellationType,
   condition,
   defineQuery,
+  defineSignal,
   defineUpdate,
   proxyActivities,
   setHandler,
@@ -11,6 +12,9 @@ import type {
   OperationResult,
   TemporalApprovalWorkflowInput,
   WorkflowRunStatus,
+  TemporalParallelWorkflowInput,
+  TemporalCancellableWorkflowInput,
+  TemporalVersionedWorkflowInput,
 } from "./contracts.ts";
 import type { TemporalActivities } from "./temporal-activities.ts";
 
@@ -88,4 +92,44 @@ export async function approvalAndRetryWorkflow(
       ? "reconciliation-required"
       : "failed";
   return result;
+}
+
+
+export const releaseVersionedWorkflow = defineSignal("releaseVersionedWorkflow");
+export const queryVersionedWorkflowStatus = defineQuery<"waiting" | "released">(
+  "queryVersionedWorkflowStatus",
+);
+
+export async function parallelOperationsWorkflow(
+  input: TemporalParallelWorkflowInput,
+): Promise<OperationResult[]> {
+  return await Promise.all(input.operations.map((operation) =>
+    activities.executeOperation({
+      identity: operation.identity,
+      payload: operation.payload,
+    }),
+  ));
+}
+
+export async function cancellableOperationWorkflow(
+  input: TemporalCancellableWorkflowInput,
+): Promise<OperationResult> {
+  return await activities.executeOperation({
+    identity: input.identity,
+    payload: input.payload,
+  });
+}
+
+export async function versionPinnedWorkflow(
+  input: TemporalVersionedWorkflowInput,
+): Promise<number> {
+  let status: "waiting" | "released" = "waiting";
+  let released = false;
+  setHandler(queryVersionedWorkflowStatus, () => status);
+  setHandler(releaseVersionedWorkflow, () => {
+    released = true;
+    status = "released";
+  });
+  await condition(() => released);
+  return input.definitionVersion;
 }
