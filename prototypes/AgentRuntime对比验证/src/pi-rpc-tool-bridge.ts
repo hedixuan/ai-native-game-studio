@@ -2,7 +2,7 @@ import type {
   HarnessRunRequest,
   ToolOutcome,
 } from "./contracts.ts";
-import type { PiRpcIpcValue, PiRpcProcessClient } from "./pi-rpc-process-client.ts";
+import type { PiRpcProcessClient } from "./pi-rpc-process-client.ts";
 
 export interface PiRpcToolBridgeOptions {
   client: PiRpcProcessClient;
@@ -26,10 +26,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function toIpcJson(value: unknown): PiRpcIpcValue {
+function toIpcJson(value: unknown): Record<string, unknown> {
   const serialized = JSON.stringify(value);
   if (serialized === undefined) throw new Error("platform_tool_outcome_not_json_serializable");
-  return JSON.parse(serialized) as PiRpcIpcValue;
+  const parsed: unknown = JSON.parse(serialized);
+  if (!isRecord(parsed)) throw new Error("platform_tool_outcome_must_be_json_object");
+  return parsed;
 }
 
 export class PiRpcToolBridge {
