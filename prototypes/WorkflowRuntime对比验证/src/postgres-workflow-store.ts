@@ -680,7 +680,7 @@ export class PostgresWorkflowStore {
     try {
       await client.query("BEGIN");
       const approval = await client.query(
-        `SELECT status, plan_hash, workspace_revision, expires_at,
+        `SELECT status, workflow_run_id, node_run_id, plan_hash, workspace_revision, expires_at,
                 (expires_at > clock_timestamp()) AS is_unexpired,
                 consumed_operation_key
          FROM workflow_approvals
