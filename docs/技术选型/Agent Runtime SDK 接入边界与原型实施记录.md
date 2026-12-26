@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：0.2.0
+> 版本：0.3.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -47,7 +47,7 @@ Harness 必须获得每个工具的：
 
 Pi RPC 是长生命周期子进程，通过 stdin/stdout JSONL 交换命令、响应和事件。
 
-实现客户端必须：
+完整客户端必须：
 - stdout 仅作为协议通道，stderr 仅作为诊断通道；
 - 按字节 LF 分帧，不把 U+2028 / U+2029 误判为记录边界；
 - 使用唯一 request ID 关联并发命令与响应；
@@ -98,7 +98,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | Fake Tool Runtime / Fake Harness | Node 24 CI 测试通过 |
 | Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
 | Pi SDK Adapter | 第一版已实现 EmptyResourceLoader、平台 ModelRuntime 注入、工具 allowlist 校验与 ToolInvoker 桥接；Scripted Faux Provider 测试通过 |
-| Pi RPC Framing / Response Router | Node 24 CI 测试通过；完整子进程客户端未实现 |
+| Pi RPC Framing / Response Router / Process Client | Node 24 CI 测试通过；仅使用假子进程，真实 Pi CLI 与 ToolInvoker Bridge 未验证 |
 | OpenAI Agents SDK Adapter | 第一版工具桥接；Node 24 CI 类型检查与 ScriptedModel 测试通过 |
 | 确定性模型测试 | SDK ScriptedModel 已执行并通过 |
 | 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
@@ -132,7 +132,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 下完成类型检查与测试：当前 31 项测试全部通过（Run `51875431918`，Commit `9fcadfb353c7fb311bb4bedcb915cc96f851a43c`）。测试包含 OpenAI ScriptedModel 与 Pi Faux Provider 的确定性工具调用。这只证明 Fake / Scripted Harness 契约、Adapter 工具桥接与协议模块行为，不代表真实模型、真实工程或 Sandbox 已验证。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 下完成类型检查与测试：当前 36 项测试全部通过（Run `51875788130`，Commit `a3b683a0882f9acb8a61cb94da07cb2b29225816`）。测试包含 OpenAI ScriptedModel、Pi Faux Provider、Pi RPC 假子进程。这只证明 Fake / Scripted Harness 契约、Adapter 工具桥接与进程协议模块行为，不代表真实模型、真实 Pi CLI、真实工程或 Sandbox 已验证。
 
 ## 10. 官方资料
 
