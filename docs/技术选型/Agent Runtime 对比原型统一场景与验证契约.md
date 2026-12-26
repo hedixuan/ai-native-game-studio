@@ -299,6 +299,7 @@ prototypes/AgentRuntime对比验证/
 ### 当前比较结论
 
 - OpenAI Agents SDK 的 RunState 提供了当前最直接的可持久化审批暂停 / 恢复能力，但平台仍必须负责 Snapshot 的服务端持久化、归属校验、防重放和审批权威。
-- Pi SDK 的优势是进程内集成简单、资源加载可被显式隔离；但当前 Adapter 不具备等价的 RunState Snapshot 恢复。
+- Pi SDK 的优势是进程内集成简单、资源加载可被显式隔离；它支持 JSONL 对话 Session 持久化与继续会话，但这不等价于可验证的 in-flight RunState Snapshot，当前 Adapter 使用 in-memory SessionManager。
+- Pi RPC 的 CLI 同样支持 Session 文件，但当前 Adapter 使用 `--no-session`；即使启用 Session 文件，也不能据此认为工具审批状态和运行中副作用已具备可靠恢复。
 - Pi RPC 的独立子进程有更清晰的进程生命周期和故障边界，但 RPC 本身不是 OS Sandbox，且当前没有等价的可持久化 Agent Run Snapshot。
 - AR-03 的确定性对抗测试已通过，但不代表真实模型不会受 Prompt Injection 影响；平台仍需对每次工具调用执行 allowlist、Workspace Scope 和风险授权校验。当前 AR-05、AR-06 的安全与恢复硬门槛尚未通过，不应冻结首发依赖。
