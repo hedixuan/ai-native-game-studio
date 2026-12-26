@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi RPC JSONL 分帧解码器与协议边界测试。Pi SDK、Pi RPC 子进程客户端和 OpenAI Agents SDK 的完整 Adapter 尚未实现。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC JSONL 协议模块，以及 OpenAI Agents SDK Adapter 的第一版工具桥接与 ScriptedModel 测试。Pi SDK Adapter 和 Pi RPC 子进程客户端尚未实现；当前代码尚未在 Node 24 环境执行类型检查或测试。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
@@ -29,8 +29,10 @@ pnpm test
 - `src/fake-harness.ts`：用于验证平台契约的脚本化 Harness，不代表任何候选 SDK。
 - `src/pi-rpc-framing.ts`：按 LF 字节边界解码 Pi RPC JSONL stdout，不把 U+2028 / U+2029 当作记录分隔符。
 - `src/pi-rpc-router.ts`：按 request ID 关联异步命令响应，并将非响应记录转发为 Session Event。
+- `src/openai-agents-adapter.ts`：仅注册显式传入的 Function Tools，所有执行委托给平台 ToolInvoker；关闭 SDK Tracing，不注册 Hosted Tools / MCP / Shell 等能力。
 - `tests/pi-rpc-framing.test.ts`：覆盖分块输入、Unicode、CRLF、非法记录、超长记录和截断输入。
 - `tests/pi-rpc-router.test.ts`：覆盖并发响应乱序、命令错误、超时、连接关闭和未匹配响应。
+- `tests/openai-agents-adapter.test.ts`：使用 SDK ScriptedModel 覆盖工具桥接、拒绝结果、名称冲突、Schema 根类型、取消和未知副作用异常。
 - `tests/`：基础契约测试。
 
 ## 重要限制
