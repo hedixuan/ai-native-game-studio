@@ -94,13 +94,13 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 | 项目 | 状态 |
 |---|---|
-| 统一工具输入 Schema 契约 | 已落盘，尚未本地执行测试 |
-| Fake Tool Runtime / Fake Harness | 已有基础实现，尚未本地执行测试 |
+| 统一工具输入 Schema 契约 | 已落盘；Node 24 CI 类型检查通过 |
+| Fake Tool Runtime / Fake Harness | Node 24 CI 测试通过 |
 | Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
 | Pi SDK Adapter | 未实现；等待 ResourceLoader 安全边界验证 |
-| Pi RPC Framing / Response Router | 已实现纯协议模块与测试，未本地执行 |
-| OpenAI Agents SDK Adapter | 第一版工具桥接与 ScriptedModel 测试已落盘；尚未本地类型检查 / 测试 |
-| 确定性模型测试 | 使用 SDK ScriptedModel；尚未在 Node 24 环境执行 |
+| Pi RPC Framing / Response Router | Node 24 CI 测试通过；完整子进程客户端未实现 |
+| OpenAI Agents SDK Adapter | 第一版工具桥接；Node 24 CI 类型检查与 ScriptedModel 测试通过 |
+| 确定性模型测试 | SDK ScriptedModel 已执行并通过 |
 | 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
 ## 8. 当前 OpenAI Adapter 实现范围
@@ -116,7 +116,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。当前测试文件仍在 GitHub Actions Node 24 环境验证中；在检查与测试全部通过前，以上是代码实现范围而非通过的验证结果。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 下完成类型检查与测试：27 项测试全部通过（Run `51874631247`，Commit `00605d571a954e5d9adada49ef8cb70998f056de`）。这只证明当前 Fake / ScriptedModel Harness 契约与协议模块行为，不代表真实模型、真实工程、Pi Adapter 或 Sandbox 已验证。
 
 ## 9. 官方资料
 
