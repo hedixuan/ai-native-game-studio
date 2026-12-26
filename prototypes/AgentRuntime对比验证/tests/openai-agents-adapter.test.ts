@@ -249,3 +249,13 @@ test("aborts the AgentRun when ToolInvoker throws with an unknown side-effect ou
   model.assertComplete();
   await adapter.dispose();
 });
+
+test("requires an explicit non-empty model fingerprint", () => {
+  assert.throws(
+    () => new OpenAIAgentsAdapter({
+      model: undefined as never,
+      modelFingerprint: "   ",
+    }),
+    /openai_model_fingerprint_required/,
+  );
+});
