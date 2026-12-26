@@ -192,8 +192,8 @@ export class PostgresWorkflowStore {
            status='running' AND lease_until <= clock_timestamp()
          )
          ORDER BY created_at, node_run_id
-         FOR UPDATE SKIP LOCKED
-         LIMIT 1`,
+         LIMIT 1
+         FOR UPDATE SKIP LOCKED`,
       );
       if (!selected.rowCount) {
         await client.query("COMMIT");
