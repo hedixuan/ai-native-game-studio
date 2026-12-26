@@ -125,3 +125,23 @@ test("fake harness routes tool requests through the tool runtime", async () => {
   assert.deepEqual(emitted, ["run.started", "tool.proposed", "tool.completed"]);
   await harness.dispose();
 });
+
+test("does not dispatch a platform tool when its cancellation signal is already aborted", async () => {
+  const runtime = createRuntime();
+  const controller = new AbortController();
+  controller.abort("cancelled_before_dispatch");
+
+  const outcome = await runtime.invoke(
+    context,
+    "workspace.read",
+    { path: "project.json" },
+    controller.signal,
+  );
+
+  assert.equal(outcome.status, "rejected");
+  if (outcome.status === "rejected") {
+    assert.equal(outcome.reason, "tool_invocation_cancelled_before_dispatch");
+  }
+  assert.equal(runtime.operations.length, 1);
+  assert.equal(runtime.operations[0].status, "rejected");
+});
