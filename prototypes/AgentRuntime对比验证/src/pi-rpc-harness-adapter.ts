@@ -15,7 +15,7 @@ import { PiRpcProcessClient } from "./pi-rpc-process-client.ts";
 import { PiRpcToolBridge } from "./pi-rpc-tool-bridge.ts";
 
 const PLATFORM_TOOLS_EXTENSION_SHA256 =
-  "5fdd2e6c75dcf73f448cca4c16748ada6a0ab84e798eff0bc68e72654ee3140b";
+  "ce6b60f28e7d836edcba7d65adab9560aa79dc53bddaa61cf476c6f3b688b1b6";
 
 export interface PiRpcHarnessAdapterOptions {
   /** Absolute path to the pinned Pi CLI JavaScript entrypoint. */
@@ -114,6 +114,23 @@ export function buildPiRpcCliArgs(input: {
   return args;
 }
 
+async function waitForBridgeReady(
+  promise: Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("pi_rpc_platform_tools_ready_timeout")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function extractAssistantText(event: Record<string, unknown>): string | undefined {
   if (event.type !== "message_end" || !event.message || typeof event.message !== "object") {
     return undefined;
@@ -174,6 +191,8 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
     const active: ActiveRpcRun = {};
     this.#activeRuns.set(agentRunId, active);
     let unsubscribe: (() => void) | undefined;
+    let unsubscribeReady: (() => void) | undefined;
+    let rejectBridgeReady!: (error: Error) => void;
     let bridgeDisposed = false;
     const outcomesByCallId = new Set<string>();
     let modelAttempt = 0;
@@ -285,12 +304,42 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
             break;
           case "extension_error":
             active.fatalError = new Error("pi_rpc_extension_error");
+            rejectBridgeReady(active.fatalError);
             void client.abort().catch(() => undefined);
+            break;
+          case "process_closed":
+            if (!active.fatalError && !active.cancelReason) {
+              active.fatalError = new Error("pi_rpc_process_closed");
+              rejectBridgeReady(active.fatalError);
+            }
             break;
         }
       });
 
+      let resolveBridgeReady!: () => void;
+      const bridgeReady = new Promise<void>((resolve, reject) => {
+        resolveBridgeReady = resolve;
+        rejectBridgeReady = reject;
+      });
       if (manifest.length > 0) {
+        const expectedToolNames = manifest.map((entry) => entry.sdkName).sort();
+        unsubscribeReady = client.subscribeIpc((message) => {
+          if (!message || typeof message !== "object") return;
+          const record = message as { type?: unknown; protocolVersion?: unknown; toolNames?: unknown };
+          if (record.type !== "platform_tools_ready") return;
+          if (
+            record.protocolVersion !== 1 ||
+            !Array.isArray(record.toolNames) ||
+            record.toolNames.some((name) => typeof name !== "string") ||
+            [...record.toolNames].sort().some((name, index) => name !== expectedToolNames[index]) ||
+            record.toolNames.length !== expectedToolNames.length
+          ) {
+            rejectBridgeReady(new Error("pi_rpc_platform_tool_allowlist_mismatch"));
+            return;
+          }
+          resolveBridgeReady();
+        });
+
         const bridge = new PiRpcToolBridge({
           client,
           request,
@@ -330,6 +379,8 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
       }
 
       await client.start();
+      if (manifest.length > 0) await waitForBridgeReady(bridgeReady, 10_000);
+      if (active.fatalError) throw active.fatalError;
       if (active.cancelReason || this.#disposed) {
         return {
           status: "interrupted",
@@ -371,6 +422,7 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
       return { status: "failed", error: message };
     } finally {
       unsubscribe?.();
+      unsubscribeReady?.();
       if (!bridgeDisposed) {
         await active.bridge?.dispose().catch(() => undefined);
         bridgeDisposed = true;
