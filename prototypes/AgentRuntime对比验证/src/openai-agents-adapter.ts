@@ -126,6 +126,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
         name: sdkName,
         description: definition.description,
         parameters: toSdkJsonSchema(definition.inputSchema),
+        strict: true,
         execute: async (input: unknown) => {
           emit("tool.proposed", "harness", {
             platformToolName: definition.name,
