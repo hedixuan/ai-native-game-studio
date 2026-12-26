@@ -31,6 +31,15 @@ function toSdkToolName(platformName: string): string {
   return normalized;
 }
 
+function toSdkJsonSchema(schema: ToolDefinition["inputSchema"]): JsonSchemaDefinition {
+  const normalized = structuredClone(schema) as Record<string, unknown>;
+  // Draft metadata is useful in platform contracts but is not part of the
+  // model-facing function parameter schema.
+  delete normalized.$schema;
+  delete normalized.$id;
+  return normalized as JsonSchemaDefinition;
+}
+
 function encodeToolOutcome(outcome: ToolOutcome): string {
   let encoded: string;
   try {
@@ -116,7 +125,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
       const sdkTools = registered.map(({ sdkName, definition }) => tool({
         name: sdkName,
         description: definition.description,
-        parameters: definition.inputSchema as JsonSchemaDefinition,
+        parameters: toSdkJsonSchema(definition.inputSchema),
         execute: async (input: unknown) => {
           emit("tool.proposed", "harness", {
             platformToolName: definition.name,
