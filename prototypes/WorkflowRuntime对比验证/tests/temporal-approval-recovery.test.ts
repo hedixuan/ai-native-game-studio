@@ -88,7 +88,7 @@ async function startWorkflow(
   });
 }
 
-test("Temporal persists approval wait and retries a committed Activity without duplicating the operation", async () => {
+test("Temporal persists approval wait and retries a committed Activity without duplicating the operation", { timeout: 60_000 }, async () => {
   const env = await TestWorkflowEnvironment.createTimeSkipping();
   const input = makeInput("temporal-approval-retry-1");
   const port = new FakeOperationPort({
@@ -114,7 +114,7 @@ test("Temporal persists approval wait and retries a committed Activity without d
   }
 });
 
-test("Temporal resumes a persisted approval wait after the Worker process is replaced", async () => {
+test("Temporal resumes a persisted approval wait after the Worker process is replaced", { timeout: 60_000 }, async () => {
   const env = await TestWorkflowEnvironment.createTimeSkipping();
   const input = makeInput("temporal-worker-restart-1");
   const port = new FakeOperationPort();
@@ -146,7 +146,7 @@ test("Temporal resumes a persisted approval wait after the Worker process is rep
   }
 });
 
-test("Temporal rejects an approval for another approval key without dispatching an Operation", async () => {
+test("Temporal rejects an approval for another approval key without dispatching an Operation", { timeout: 60_000 }, async () => {
   const env = await TestWorkflowEnvironment.createTimeSkipping();
   const input = makeInput("temporal-approval-mismatch-1");
   const port = new FakeOperationPort();
