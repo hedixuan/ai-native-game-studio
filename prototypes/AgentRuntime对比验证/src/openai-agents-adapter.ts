@@ -22,7 +22,7 @@ import type {
 
 export interface OpenAIAgentsAdapterOptions {
   model: ConstructorParameters<typeof Agent>[0]["model"];
-  modelFingerprint?: string;
+  modelFingerprint: string;
   agentName?: string;
   instructions?: string;
   maxTurns?: number;
@@ -148,6 +148,9 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
   #disposed = false;
 
   constructor(options: OpenAIAgentsAdapterOptions) {
+    if (!options.modelFingerprint.trim()) {
+      throw new Error("openai_model_fingerprint_required");
+    }
     this.#options = options;
   }
 
@@ -418,16 +421,9 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
       tools: sdkTools,
     });
 
-    const modelObject = this.#options.model as unknown as {
-      modelName?: string;
-      name?: string;
-      constructor?: { name?: string };
-    } | undefined;
-    const modelFingerprint = this.#options.modelFingerprint ??
-      modelObject?.modelName ??
-      modelObject?.name ??
-      modelObject?.constructor?.name ??
-      "default-model";
+    // Bind persisted RunState to an explicit platform Model Profile identity.
+    // SDK class names are not stable or specific enough to identify a model deployment.
+    const modelFingerprint = this.#options.modelFingerprint;
 
     const agentDefinitionVersion = createHash("sha256")
       .update(JSON.stringify({
