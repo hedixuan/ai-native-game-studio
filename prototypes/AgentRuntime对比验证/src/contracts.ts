@@ -84,11 +84,27 @@ export interface HarnessCapabilities {
   sessionPersistence: "native" | "host-managed" | "none";
 }
 
+export interface HarnessApprovalDecision {
+  toolCallId: string;
+  decision: "approve" | "reject";
+  approvalRef?: string;
+  planHash?: string;
+  workspaceRevision?: string;
+}
+
+export interface HarnessApprovalRequest {
+  toolCallId: string;
+  toolName: string;
+  arguments: string;
+  risk: ToolRisk;
+}
+
 export interface HarnessRunRequest {
   context: ToolCallContext;
   prompt: string;
   tools: ToolDefinition[];
   toolInvoker: ToolInvoker;
+  approvalDecisions?: HarnessApprovalDecision[];
   emit(event: Omit<NormalizedEvent, "eventId" | "sequence" | "occurredAt">): void;
 }
 
@@ -100,6 +116,7 @@ export interface HarnessRunSnapshot {
   projectId: string;
   opaqueState: string;
   createdAt: string;
+  pendingApprovals?: HarnessApprovalRequest[];
 }
 
 export interface HarnessRunResult {
