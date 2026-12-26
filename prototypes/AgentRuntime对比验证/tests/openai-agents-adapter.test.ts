@@ -85,9 +85,11 @@ test("runs a scripted read-only tool call through the platform ToolInvoker", asy
   }]);
   assert.deepEqual(emitted.map((event) => event.kind), [
     "run.started",
+    "model.requested",
     "tool.proposed",
     "tool.started",
     "tool.completed",
+    "model.delta",
     "run.completed",
   ]);
   assert.equal(emitted[3]?.source, "tool-runtime");
