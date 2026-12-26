@@ -111,7 +111,9 @@ export class PiRpcToolBridge {
     const maxBytes = this.#options.maxMessageBytes ?? 1_048_576;
     let messageBytes: number;
     try {
-      messageBytes = Buffer.byteLength(JSON.stringify(message), "utf8");
+      const serialized = JSON.stringify(message);
+      if (serialized === undefined) throw new Error("message_not_json_serializable");
+      messageBytes = Buffer.byteLength(serialized, "utf8");
     } catch {
       this.#fail(new Error("pi_rpc_tool_call_message_not_json_serializable"));
       return;
