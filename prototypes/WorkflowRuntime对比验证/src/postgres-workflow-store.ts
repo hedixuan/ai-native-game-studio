@@ -388,7 +388,8 @@ export class PostgresWorkflowStore {
       await client.query("BEGIN");
       const selected = await client.query(
         `SELECT operation_id, operation_key, status, attempt_count,
-                lease_until, fencing_token
+                lease_until, fencing_token,
+                (lease_until <= clock_timestamp()) AS lease_expired
          FROM workflow_operations
          WHERE operation_key=$1
          FOR UPDATE`,
@@ -401,8 +402,7 @@ export class PostgresWorkflowStore {
       const row = selected.rows[0];
       if (
         row.status === "running" &&
-        row.lease_until &&
-        new Date(row.lease_until).getTime() <= Date.now()
+        row.lease_expired === true
       ) {
         // A lost lease does not prove the external side effect failed.
         // Mark it unknown and require Reconcile instead of redispatching.
@@ -495,6 +495,7 @@ export class PostgresWorkflowStore {
       await client.query("BEGIN");
       const approval = await client.query(
         `SELECT status, plan_hash, workspace_revision, expires_at,
+                (expires_at > clock_timestamp()) AS is_unexpired,
                 consumed_operation_key
          FROM workflow_approvals
          WHERE approval_ref=$1
@@ -509,7 +510,7 @@ export class PostgresWorkflowStore {
       if (
         row.plan_hash !== input.planHash ||
         row.workspace_revision !== input.workspaceRevision ||
-        new Date(row.expires_at).getTime() <= Date.now()
+        row.is_unexpired !== true
       ) {
         await client.query("ROLLBACK");
         return null;
