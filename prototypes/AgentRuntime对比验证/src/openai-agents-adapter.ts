@@ -339,11 +339,13 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
               : {}),
           };
 
-          emit("tool.proposed", "harness", {
-            toolCallId,
-            toolName: definition.name,
-            risk: definition.risk,
-          });
+          if (decision?.decision !== "approve") {
+            emit("tool.proposed", "harness", {
+              toolCallId,
+              toolName: definition.name,
+              risk: definition.risk,
+            });
+          }
           emit("tool.started", "harness", {
             toolCallId,
             toolName: definition.name,
