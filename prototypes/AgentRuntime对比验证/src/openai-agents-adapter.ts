@@ -117,18 +117,32 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
           emit("tool.proposed", "harness", {
             platformToolName: definition.name,
             sdkToolName: sdkName,
-            input,
+            inputPresent: input !== undefined,
           });
           emit("tool.started", "harness", {
             platformToolName: definition.name,
             sdkToolName: sdkName,
           });
 
-          const outcome = await request.toolInvoker.invoke(
-            request.context,
-            definition.name,
-            input,
-          );
+          let outcome: ToolOutcome;
+          try {
+            outcome = await request.toolInvoker.invoke(
+              request.context,
+              definition.name,
+              input,
+            );
+          } catch (error) {
+            // A thrown ToolInvoker call has an unknown side-effect outcome.
+            // Abort the whole AgentRun so the model cannot blindly retry it.
+            controller.abort("tool_runtime_invocation_outcome_unknown");
+            emit("tool.failed", "harness", {
+              platformToolName: definition.name,
+              sdkToolName: sdkName,
+              status: "unknown",
+              reason: "tool_invoker_threw",
+            });
+            throw error;
+          }
 
           emit(
             outcome.status === "succeeded" ? "tool.completed" : "tool.failed",
@@ -183,7 +197,6 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
           : JSON.stringify(result.finalOutput);
 
       emit("run.completed", "harness", {
-        modelCalls: undefined,
         outputAvailable: output !== undefined,
       });
       return { status: "completed", output };
