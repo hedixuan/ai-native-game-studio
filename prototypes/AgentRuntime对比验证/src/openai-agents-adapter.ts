@@ -99,7 +99,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
   readonly harnessId = "openai-agents";
   readonly harnessVersion = "0.25.0";
   readonly capabilities: HarnessCapabilities = {
-    streaming: false,
+    streaming: true,
     customTools: true,
     pauseResume: "unsupported",
     cancellation: "best-effort",
@@ -218,21 +218,38 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
         toolCount: sdkTools.length,
       });
 
-      const result = await runner.run(agent, request.prompt, {
+      const stream = await runner.run(agent, request.prompt, {
         signal: controller.signal,
         maxTurns: this.#options.maxTurns ?? 8,
+        stream: true,
       });
 
-      if (controller.signal.aborted) {
-        emit("run.interrupted", "harness", { reason: String(controller.signal.reason ?? "cancelled") });
-        return { status: "interrupted", error: String(controller.signal.reason ?? "cancelled") };
+      emit("model.requested", "harness", { attempt: 1 });
+      for await (const delta of stream.toTextStream()) {
+        if (typeof delta === "string" && delta.length > 0) {
+          emit("model.delta", "harness", { delta });
+        }
+      }
+      await stream.completed;
+
+      if (controller.signal.aborted || stream.cancelled) {
+        const reason = String(controller.signal.reason ?? "model_stream_cancelled");
+        emit("run.interrupted", "harness", { reason });
+        return { status: "interrupted", error: reason };
+      }
+      if (stream.interruptions.length > 0) {
+        emit("run.interrupted", "harness", {
+          reason: "openai_stream_has_unsupported_interruptions",
+          interruptionCount: stream.interruptions.length,
+        });
+        return { status: "interrupted", error: "openai_stream_has_unsupported_interruptions" };
       }
 
-      const output = typeof result.finalOutput === "string"
-        ? result.finalOutput
-        : result.finalOutput === undefined
+      const output = typeof stream.finalOutput === "string"
+        ? stream.finalOutput
+        : stream.finalOutput === undefined
           ? undefined
-          : JSON.stringify(result.finalOutput);
+          : JSON.stringify(stream.finalOutput);
 
       emit("run.completed", "harness", {
         outputAvailable: output !== undefined,
