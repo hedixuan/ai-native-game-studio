@@ -1,5 +1,5 @@
 import { Agent, Runner, tool } from "@openai/agents";
-import type { Model } from "@openai/agents";
+import type { JsonSchemaDefinition, Model } from "@openai/agents";
 import type {
   HarnessAdapter,
   HarnessCapabilities,
@@ -108,11 +108,11 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     });
 
     try {
-      const registered = this.#registerTools(request, emit);
+      const registered = this.#registerTools(request);
       const sdkTools = registered.map(({ sdkName, definition }) => tool({
         name: sdkName,
         description: definition.description,
-        parameters: definition.inputSchema,
+        parameters: definition.inputSchema as JsonSchemaDefinition,
         execute: async (input: unknown) => {
           emit("tool.proposed", "harness", {
             platformToolName: definition.name,
@@ -213,14 +213,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     }
   }
 
-  #registerTools(
-    request: HarnessRunRequest,
-    _emit: (
-      kind: NormalizedEventKind,
-      source?: "harness" | "tool-runtime",
-      payload?: Record<string, unknown>,
-    ) => void,
-  ): RegisteredTool[] {
+  #registerTools(request: HarnessRunRequest): RegisteredTool[] {
     const sdkNames = new Map<string, string>();
     const registered: RegisteredTool[] = [];
 
