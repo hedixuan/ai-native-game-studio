@@ -21,6 +21,7 @@ const writeTool: ToolDefinition<{ path: string; content: string }> = {
   risk: "R2",
   description: "Write a file after explicit platform approval.",
   inputSchema: {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
     type: "object",
     properties: {
       path: { type: "string" },
