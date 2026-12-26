@@ -34,7 +34,11 @@ function toSdkToolName(platformName: string): string {
 function encodeToolOutcome(outcome: ToolOutcome): string {
   let encoded: string;
   try {
-    encoded = JSON.stringify(outcome);
+    encoded = JSON.stringify(outcome) ?? JSON.stringify({
+      status: outcome.status,
+      operationId: outcome.operationId,
+      reason: "tool_outcome_not_json_serializable",
+    });
   } catch {
     encoded = JSON.stringify({
       status: outcome.status,
