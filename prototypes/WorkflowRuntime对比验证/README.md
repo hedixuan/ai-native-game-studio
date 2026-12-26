@@ -13,7 +13,7 @@
 - PostgreSQL Schema：WorkflowRun、NodeRun、依赖、Timer、Approval、Operation、WorkflowEvent。
 - PostgreSQL Store 原型：创建运行快照、事件序号、NodeRun Lease + fencing、Approval 绑定 Plan Hash / Workspace Revision、Operation Key 去重、过期 Operation 转为 unknown、审批消费与 Operation 创建事务。
 - Temporal SDK 1.28.0：Durable Workflow、Approval Update、状态 Query、Activity Heartbeat / Cancellation Signal、Activity Retry。
-- Temporal 集成测试：审批等待后继续、Activity 在副作用提交后模拟丢失并重试、Worker 替换后恢复等待中的 Workflow、错误审批拒绝。
+- Temporal 集成测试：审批等待、Activity 副作用提交后丢失与幂等重试、Worker 替换恢复、并行 Activity 汇合、Activity 取消等待、Pinned Worker Version 升级隔离。
 
 ## 环境与验证
 
@@ -31,7 +31,7 @@ CI 执行 TypeScript 检查、Definition Validator 测试、PostgreSQL 集成测
 ## 重要边界
 
 - PostgreSQL Store 是持久化原语原型，不是完整自研 Workflow Executor：当前未实现完整的依赖就绪推进、并行 Join 调度、Timer Dispatcher、取消传播、补偿编排、恢复扫描和生产级 Worker Host。
-- Temporal 集成仅覆盖固定场景，不代表完整业务 Workflow Definition 已可编译执行。
+- Temporal 集成仅覆盖固定场景，不代表完整业务 Workflow Definition 已可编译执行。并行、取消和 Worker Versioning 的新增测试仍须以对应提交的 CI 最终结果为准。
 - Temporal Update 中的 Approval 字段仅用于验证消息与持久化流程；生产授权必须由平台 Governance 服务完成身份、权限、审批者、Plan Hash、Workspace Revision、过期和撤销校验，再将已裁定结果通知 Runtime。
 - FakeOperationPort 只模拟副作用去重，不连接真实外部系统。真实 Operation Adapter 必须有持久化幂等键、对账接口和未知状态处置能力。
 - Temporal TestWorkflowEnvironment 不替代真实 Temporal Server + PostgreSQL 的部署、升级、备份恢复、Worker Versioning 和故障演练。
