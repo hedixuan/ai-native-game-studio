@@ -63,6 +63,48 @@ test("PostgreSQL Workflow Store persistence and concurrency invariants", {
     }
   });
 
+  await t.test("concurrent event appends allocate a gap-free, unique sequence", async () => {
+    const { input } = await createRun();
+    try {
+      const sequences = await Promise.all(
+        Array.from({ length: 16 }, (_, index) => store.appendEvent({
+          workflowRunId: input.workflowRunId,
+          eventType: "workflow.test.concurrent",
+          source: "runtime",
+          payload: { index },
+        })),
+      );
+      assert.equal(new Set(sequences).size, 16);
+      assert.deepEqual([...sequences].sort((a, b) => a - b),
+        Array.from({ length: 16 }, (_, index) => index + 2));
+      const events = await pool.query(
+        "SELECT sequence FROM workflow_events WHERE workflow_run_id=$1 ORDER BY sequence",
+        [input.workflowRunId],
+      );
+      assert.deepEqual(events.rows.map((row) => Number(row.sequence)),
+        Array.from({ length: 17 }, (_, index) => index + 1));
+    } finally {
+      await cleanup(input.workflowRunId);
+    }
+  });
+
+  await t.test("concurrent NodeRun claims have exactly one winner", async () => {
+    const { input } = await createRun();
+    try {
+      const claims = await Promise.all(
+        Array.from({ length: 12 }, (_, index) => store.claimReadyNode({
+          ownerId: `concurrent-worker-${index}`,
+          leaseSeconds: 30,
+        })),
+      );
+      const winners = claims.filter((claim) => claim !== null);
+      assert.equal(winners.length, 1);
+      assert.equal(winners[0]?.nodeId, "prepare");
+    } finally {
+      await cleanup(input.workflowRunId);
+    }
+  });
+
   await t.test("fencing prevents an expired Worker from completing a reclaimed NodeRun", async () => {
     const { input, nodeRunIds } = await createRun();
     try {
@@ -227,12 +269,16 @@ test("PostgreSQL Workflow Store persistence and concurrency invariants", {
         /operation_key_input_conflict/,
       );
 
-      const claim = await store.claimOperation({
-        operationKey: identity.operationKey,
-        ownerId: "operation-worker-old",
-        leaseSeconds: 30,
-      });
-      assert.ok(claim);
+      const concurrentClaims = await Promise.all(
+        Array.from({ length: 10 }, (_, index) => store.claimOperation({
+          operationKey: identity.operationKey,
+          ownerId: `operation-worker-${index}`,
+          leaseSeconds: 30,
+        })),
+      );
+      const winners = concurrentClaims.filter((candidate) => candidate !== null);
+      assert.equal(winners.length, 1);
+      const claim = winners[0]!;
       assert.equal(claim.status, "running");
 
       await pool.query(
