@@ -1,0 +1,385 @@
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import type {
+  ApprovalDecision,
+  OperationIdentity,
+  OperationResult,
+  WorkflowRunInput,
+} from "./contracts.ts";
+
+export interface ClaimedWorkflowNode {
+  nodeRunId: string;
+  workflowRunId: string;
+  nodeId: string;
+  nodeType: string;
+  attemptCount: number;
+  leaseOwner: string;
+  leaseUntil: string;
+  fencingToken: number;
+  inputSnapshot: Record<string, unknown>;
+}
+
+export interface StoredOperation {
+  operationId: string;
+  operationKey: string;
+  inputHash: string;
+  status: string;
+  resultSnapshot: unknown;
+}
+
+export class PostgresWorkflowStore {
+  readonly #pool: Pool;
+
+  constructor(pool: Pool) {
+    this.#pool = pool;
+  }
+
+  async migrate(): Promise<void> {
+    const sql = await readFile(
+      new URL("../sql/001_workflow_runtime.sql", import.meta.url),
+      "utf8",
+    );
+    await this.#pool.query(sql);
+  }
+
+  async createRun(input: WorkflowRunInput): Promise<Record<string, string>> {
+    const client = await this.#pool.connect();
+    const nodeRunIds: Record<string, string> = {};
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO workflow_runs (
+          workflow_run_id, project_id, workflow_id, definition_version,
+          definition_hash, executor_version, definition_snapshot, input_snapshot,
+          artifact_version_ids, status, event_sequence
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'running',1)`,
+        [
+          input.workflowRunId,
+          input.projectId,
+          input.definition.workflowId,
+          input.definition.version,
+          input.definitionHash,
+          input.executorVersion,
+          JSON.stringify(input.definition),
+          JSON.stringify(input.inputSnapshot),
+          JSON.stringify(input.artifactVersionIds),
+        ],
+      );
+
+      for (const node of input.definition.nodes) {
+        const nodeRunId = randomUUID();
+        nodeRunIds[node.id] = nodeRunId;
+        await client.query(
+          `INSERT INTO workflow_node_runs (
+            node_run_id, workflow_run_id, node_id, node_type, status, input_snapshot
+          ) VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+          [
+            nodeRunId,
+            input.workflowRunId,
+            node.id,
+            node.type,
+            node.type === "start" ? "succeeded" : "pending",
+            JSON.stringify(node.type === "task" ? node.input : {}),
+          ],
+        );
+      }
+
+      for (const edge of input.definition.edges) {
+        await client.query(
+          `INSERT INTO workflow_node_dependencies (
+            workflow_run_id, from_node_id, to_node_id, edge_kind
+          ) VALUES ($1,$2,$3,$4)`,
+          [input.workflowRunId, edge.from, edge.to, edge.kind],
+        );
+      }
+
+      const initialEdges = input.definition.edges.filter(
+        (edge) => edge.from === input.definition.entryNodeId && edge.kind === "next",
+      );
+      for (const edge of initialEdges) {
+        await client.query(
+          `UPDATE workflow_node_runs
+           SET status='ready', revision=revision+1, updated_at=clock_timestamp()
+           WHERE workflow_run_id=$1 AND node_id=$2 AND status='pending'`,
+          [input.workflowRunId, edge.to],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO workflow_events (
+          event_id, workflow_run_id, sequence, event_type, source, payload
+        ) VALUES ($1,$2,1,'workflow.started','platform',$3::jsonb)`,
+        [
+          randomUUID(),
+          input.workflowRunId,
+          JSON.stringify({
+            workflowId: input.definition.workflowId,
+            definitionVersion: input.definition.version,
+            definitionHash: input.definitionHash,
+            executorVersion: input.executorVersion,
+          }),
+        ],
+      );
+      await client.query("COMMIT");
+      return nodeRunIds;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async appendEvent(input: {
+    workflowRunId: string;
+    eventType: string;
+    source: "platform" | "runtime" | "worker" | "operation";
+    payload: Record<string, unknown>;
+  }): Promise<number> {
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `UPDATE workflow_runs
+         SET event_sequence=event_sequence+1, updated_at=clock_timestamp()
+         WHERE workflow_run_id=$1
+         RETURNING event_sequence`,
+        [input.workflowRunId],
+      );
+      if (!updated.rowCount) throw new Error("workflow_run_not_found");
+      const sequence = Number(updated.rows[0].event_sequence);
+      await client.query(
+        `INSERT INTO workflow_events (
+          event_id, workflow_run_id, sequence, event_type, source, payload
+        ) VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+        [
+          randomUUID(),
+          input.workflowRunId,
+          sequence,
+          input.eventType,
+          input.source,
+          JSON.stringify(input.payload),
+        ],
+      );
+      await client.query("COMMIT");
+      return sequence;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async claimReadyNode(input: {
+    ownerId: string;
+    leaseSeconds: number;
+  }): Promise<ClaimedWorkflowNode | null> {
+    if (!Number.isFinite(input.leaseSeconds) || input.leaseSeconds <= 0) {
+      throw new TypeError("leaseSeconds_must_be_positive");
+    }
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        `SELECT node_run_id, workflow_run_id, node_id, node_type,
+                attempt_count, input_snapshot
+         FROM workflow_node_runs
+         WHERE status='ready'
+           AND (available_at IS NULL OR available_at <= clock_timestamp())
+         ORDER BY created_at, node_run_id
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1`,
+      );
+      if (!selected.rowCount) {
+        await client.query("COMMIT");
+        return null;
+      }
+      const row = selected.rows[0];
+      const updated = await client.query(
+        `UPDATE workflow_node_runs
+         SET status='running', lease_owner=$2,
+             lease_until=clock_timestamp()+make_interval(secs=>$3::double precision),
+             fencing_token=fencing_token+1, attempt_count=attempt_count+1,
+             started_at=COALESCE(started_at,clock_timestamp()),
+             revision=revision+1, updated_at=clock_timestamp()
+         WHERE node_run_id=$1
+         RETURNING lease_until, fencing_token, attempt_count`,
+        [row.node_run_id, input.ownerId, input.leaseSeconds],
+      );
+      await client.query("COMMIT");
+      return {
+        nodeRunId: row.node_run_id,
+        workflowRunId: row.workflow_run_id,
+        nodeId: row.node_id,
+        nodeType: row.node_type,
+        inputSnapshot: row.input_snapshot,
+        leaseOwner: input.ownerId,
+        leaseUntil: new Date(updated.rows[0].lease_until).toISOString(),
+        fencingToken: Number(updated.rows[0].fencing_token),
+        attemptCount: Number(updated.rows[0].attempt_count),
+      };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async completeNode(input: {
+    nodeRunId: string;
+    ownerId: string;
+    fencingToken: number;
+    status: "succeeded" | "failed" | "cancelled" | "reconciliation-required";
+    output?: unknown;
+  }): Promise<boolean> {
+    const result = await this.#pool.query(
+      `UPDATE workflow_node_runs
+       SET status=$4, output_snapshot=$5::jsonb,
+           lease_owner=NULL, lease_until=NULL,
+           completed_at=clock_timestamp(), revision=revision+1,
+           updated_at=clock_timestamp()
+       WHERE node_run_id=$1 AND lease_owner=$2 AND fencing_token=$3
+         AND lease_until>clock_timestamp() AND status='running'`,
+      [
+        input.nodeRunId,
+        input.ownerId,
+        input.fencingToken,
+        input.status,
+        JSON.stringify(input.output ?? null),
+      ],
+    );
+    return result.rowCount === 1;
+  }
+
+  async createApproval(input: {
+    approvalId: string;
+    workflowRunId: string;
+    nodeRunId: string;
+    approvalKey: string;
+    approvalRef: string;
+    planHash: string;
+    workspaceRevision: string;
+    expiresAt: string;
+  }): Promise<void> {
+    await this.#pool.query(
+      `INSERT INTO workflow_approvals (
+        approval_id, workflow_run_id, node_run_id, approval_key, approval_ref,
+        plan_hash, workspace_revision, status, expires_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8)`,
+      [
+        input.approvalId,
+        input.workflowRunId,
+        input.nodeRunId,
+        input.approvalKey,
+        input.approvalRef,
+        input.planHash,
+        input.workspaceRevision,
+        input.expiresAt,
+      ],
+    );
+  }
+
+  async decideApproval(input: {
+    approvalRef: string;
+    planHash: string;
+    workspaceRevision: string;
+    decidedBy: string;
+    decision: ApprovalDecision["decision"];
+  }): Promise<boolean> {
+    const result = await this.#pool.query(
+      `UPDATE workflow_approvals
+       SET status=$5, decided_by=$4, decided_at=clock_timestamp()
+       WHERE approval_ref=$1 AND plan_hash=$2 AND workspace_revision=$3
+         AND status='pending' AND expires_at>clock_timestamp()`,
+      [
+        input.approvalRef,
+        input.planHash,
+        input.workspaceRevision,
+        input.decidedBy,
+        input.decision === "approved" ? "approved" : "rejected",
+      ],
+    );
+    return result.rowCount === 1;
+  }
+
+  async consumeApproval(approvalRef: string): Promise<boolean> {
+    const result = await this.#pool.query(
+      `UPDATE workflow_approvals
+       SET status='consumed', consumed_at=clock_timestamp()
+       WHERE approval_ref=$1 AND status='approved'
+         AND consumed_at IS NULL AND expires_at>clock_timestamp()`,
+      [approvalRef],
+    );
+    return result.rowCount === 1;
+  }
+
+  async insertOperation(input: {
+    operationId: string;
+    identity: OperationIdentity;
+    inputHash: string;
+    inputSnapshot: Record<string, unknown>;
+  }): Promise<{ created: boolean; operation: StoredOperation }> {
+    const inserted = await this.#pool.query(
+      `INSERT INTO workflow_operations (
+        operation_id, workflow_run_id, node_run_id, task_run_id, operation_key,
+        operation_name, input_hash, input_snapshot, status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,'pending')
+      ON CONFLICT (operation_key) DO NOTHING
+      RETURNING operation_id, operation_key, input_hash, status, result_snapshot`,
+      [
+        input.operationId,
+        input.identity.workflowRunId,
+        input.identity.nodeRunId,
+        input.identity.taskRunId,
+        input.identity.operationKey,
+        input.identity.operationName,
+        input.inputHash,
+        JSON.stringify(input.inputSnapshot),
+      ],
+    );
+    const created = inserted.rowCount === 1;
+    const row = created
+      ? inserted.rows[0]
+      : (await this.#pool.query(
+          `SELECT operation_id, operation_key, input_hash, status, result_snapshot
+           FROM workflow_operations WHERE operation_key=$1`,
+          [input.identity.operationKey],
+        )).rows[0];
+    if (!row) throw new Error("operation_insert_or_lookup_failed");
+    if (row.input_hash !== input.inputHash) {
+      throw new Error("operation_key_input_conflict");
+    }
+    return {
+      created,
+      operation: {
+        operationId: row.operation_id,
+        operationKey: row.operation_key,
+        inputHash: row.input_hash,
+        status: row.status,
+        resultSnapshot: row.result_snapshot,
+      },
+    };
+  }
+
+  async recordOperationResult(
+    operationKey: string,
+    result: OperationResult,
+  ): Promise<boolean> {
+    const updated = await this.#pool.query(
+      `UPDATE workflow_operations
+       SET status=$2, result_snapshot=$3::jsonb,
+           completed_at=CASE WHEN $2 IN ('succeeded','failed') THEN clock_timestamp() ELSE NULL END,
+           updated_at=clock_timestamp()
+       WHERE operation_key=$1 AND status IN ('pending','running','unknown','reconciling')`,
+      [
+        operationKey,
+        result.status,
+        JSON.stringify(result),
+      ],
+    );
+    return updated.rowCount === 1;
+  }
+}
