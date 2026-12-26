@@ -2,7 +2,9 @@ import {
   createAgentSession,
   createExtensionRuntime,
   defineTool,
+  ModelRuntime,
   SessionManager,
+  SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type {
   LoadExtensionsResult,
@@ -23,6 +25,8 @@ import type {
 
 export interface PiSdkAdapterOptions {
   model: Model<Api>;
+  /** Platform-owned model/auth runtime; the adapter never reads user-global credentials. */
+  modelRuntime: ModelRuntime;
   /** Host-controlled directory; never fall back to the user's global Pi directory. */
   agentDir: string;
   /** Resolve the local project workspace associated with a platform Workspace ID. */
@@ -194,6 +198,8 @@ export class PiSdkAdapter implements HarnessAdapter {
         cwd,
         agentDir: this.#options.agentDir,
         model: this.#options.model,
+        modelRuntime: this.#options.modelRuntime,
+        settingsManager: SettingsManager.inMemory(),
         thinkingLevel: this.#options.thinkingLevel ?? "medium",
         noTools: "builtin",
         customTools: tools,
