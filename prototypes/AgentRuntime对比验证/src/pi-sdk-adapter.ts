@@ -392,6 +392,7 @@ export class PiSdkAdapter implements HarnessAdapter {
               request.context,
               definition.name,
               input,
+              signal,
             );
             outcomesByCallId.set(toolCallId, outcome);
             return {
