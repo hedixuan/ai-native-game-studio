@@ -121,7 +121,7 @@ test("routes Pi custom tool calls only through the platform ToolInvoker", async 
       emit(event) { emitted.push(event); },
     });
 
-    assert.equal(result.status, "completed");
+    assert.equal(result.status, "completed", result.error);
     assert.equal(result.output, "The project manifest was inspected.");
     assert.deepEqual(invocations, [{
       toolName: "workspace.read",
@@ -190,7 +190,7 @@ test("aborts the Pi session when the platform ToolInvoker throws ambiguously", a
       emit() {},
     });
 
-    assert.equal(result.status, "interrupted");
+    assert.equal(result.status, "interrupted", result.error);
     assert.match(result.error ?? "", /tool_runtime_invocation_outcome_unknown/);
     assert.equal(calls, 1);
     await adapter.dispose();
