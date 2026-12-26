@@ -13,13 +13,15 @@
   "devDependencies": {
     "@temporalio/testing": "1.28.0",
     "@types/node": "24.19.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@types/pg": "8.15.5"
   },
   "dependencies": {
     "@temporalio/activity": "1.28.0",
     "@temporalio/client": "1.28.0",
     "@temporalio/common": "1.28.0",
     "@temporalio/worker": "1.28.0",
-    "@temporalio/workflow": "1.28.0"
+    "@temporalio/workflow": "1.28.0",
+    "pg": "8.16.3"
   }
 }
