@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import type {
   ApprovalDecision,
   OperationIdentity,
@@ -186,8 +186,11 @@ export class PostgresWorkflowStore {
         `SELECT node_run_id, workflow_run_id, node_id, node_type,
                 attempt_count, input_snapshot
          FROM workflow_node_runs
-         WHERE status='ready'
-           AND (available_at IS NULL OR available_at <= clock_timestamp())
+         WHERE (
+           status='ready' AND (available_at IS NULL OR available_at <= clock_timestamp())
+         ) OR (
+           status='running' AND lease_until <= clock_timestamp()
+         )
          ORDER BY created_at, node_run_id
          FOR UPDATE SKIP LOCKED
          LIMIT 1`,
@@ -383,3 +386,128 @@ export class PostgresWorkflowStore {
     return updated.rowCount === 1;
   }
 }
+
+  async consumeApprovalAndInsertOperation(input: {
+    approvalRef: string;
+    planHash: string;
+    workspaceRevision: string;
+    operationId: string;
+    identity: OperationIdentity;
+    inputHash: string;
+    inputSnapshot: Record<string, unknown>;
+  }): Promise<{ created: boolean; operation: StoredOperation } | null> {
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const approval = await client.query(
+        `SELECT status, plan_hash, workspace_revision, expires_at,
+                consumed_operation_key
+         FROM workflow_approvals
+         WHERE approval_ref=$1
+         FOR UPDATE`,
+        [input.approvalRef],
+      );
+      if (!approval.rowCount) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+      const row = approval.rows[0];
+      if (
+        row.plan_hash !== input.planHash ||
+        row.workspace_revision !== input.workspaceRevision ||
+        new Date(row.expires_at).getTime() <= Date.now()
+      ) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+
+      if (row.status === "consumed") {
+        if (row.consumed_operation_key !== input.identity.operationKey) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        const existing = await client.query(
+          `SELECT operation_id, operation_key, input_hash, status, result_snapshot
+           FROM workflow_operations WHERE operation_key=$1`,
+          [input.identity.operationKey],
+        );
+        if (!existing.rowCount || existing.rows[0].input_hash !== input.inputHash) {
+          throw new Error("consumed_approval_operation_mismatch");
+        }
+        await client.query("COMMIT");
+        const operation = existing.rows[0];
+        return {
+          created: false,
+          operation: {
+            operationId: operation.operation_id,
+            operationKey: operation.operation_key,
+            inputHash: operation.input_hash,
+            status: operation.status,
+            resultSnapshot: operation.result_snapshot,
+          },
+        };
+      }
+
+      if (row.status !== "approved") {
+        await client.query("ROLLBACK");
+        return null;
+      }
+
+      const inserted = await client.query(
+        `INSERT INTO workflow_operations (
+          operation_id, workflow_run_id, node_run_id, task_run_id, operation_key,
+          operation_name, input_hash, input_snapshot, status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,'pending')
+        ON CONFLICT (operation_key) DO NOTHING
+        RETURNING operation_id, operation_key, input_hash, status, result_snapshot`,
+        [
+          input.operationId,
+          input.identity.workflowRunId,
+          input.identity.nodeRunId,
+          input.identity.taskRunId,
+          input.identity.operationKey,
+          input.identity.operationName,
+          input.inputHash,
+          JSON.stringify(input.inputSnapshot),
+        ],
+      );
+      const created = inserted.rowCount === 1;
+      const operationRow = created
+        ? inserted.rows[0]
+        : (await client.query(
+            `SELECT operation_id, operation_key, input_hash, status, result_snapshot
+             FROM workflow_operations WHERE operation_key=$1`,
+            [input.identity.operationKey],
+          )).rows[0];
+      if (!operationRow || operationRow.input_hash !== input.inputHash) {
+        throw new Error("operation_key_input_conflict");
+      }
+
+      const consumed = await client.query(
+        `UPDATE workflow_approvals
+         SET status='consumed', consumed_at=clock_timestamp(),
+             consumed_operation_key=$2
+         WHERE approval_ref=$1 AND status='approved'`,
+        [input.approvalRef, input.identity.operationKey],
+      );
+      if (consumed.rowCount !== 1) {
+        throw new Error("approval_consumption_race");
+      }
+      await client.query("COMMIT");
+      return {
+        created,
+        operation: {
+          operationId: operationRow.operation_id,
+          operationKey: operationRow.operation_key,
+          inputHash: operationRow.input_hash,
+          status: operationRow.status,
+          resultSnapshot: operationRow.result_snapshot,
+        },
+      };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
