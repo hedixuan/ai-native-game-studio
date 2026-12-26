@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：1.0.0
+> 版本：1.1.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -97,9 +97,9 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | 统一工具输入 Schema 契约 | 已落盘；Node 24 CI 类型检查通过 |
 | Fake Tool Runtime / Fake Harness | Node 24 CI 测试通过 |
 | Pi SDK 1.11.0 API 与 ResourceLoader | 锁定版本类型检查通过；Empty ResourceLoader 已实现并验证 |
-| Pi SDK Adapter | Faux Provider + 本地 Mock Server HTTP Streaming 工具往返通过；ToolInvoker 收到 SDK AbortSignal |
-| Pi RPC Harness Adapter / ToolInvoker IPC Bridge | 真实 CLI 1.11.0 在 Ubuntu / Windows 启动、Extension 加载与 IPC 握手通过；Mock Server 驱动真实 CLI 完成工具往返；IPC cancel 映射到 ToolInvoker AbortSignal |
-| OpenAI Agents SDK Adapter | ScriptedModel + Chat Completions Mock Server 通过；支持 Streaming、RunState Snapshot Pause/Resume、R2-R4 Approval Gate 与 ToolInvoker AbortSignal |
+| Pi SDK Adapter | Faux Provider + 本地 Mock Server HTTP Streaming 工具往返通过；ToolInvoker 收到 SDK AbortSignal；AR-03 恶意工具调用未进入 ToolInvoker |
+| Pi RPC Harness Adapter / ToolInvoker IPC Bridge | 真实 CLI 1.11.0 在 Ubuntu / Windows 启动、Extension 加载与 IPC 握手通过；Mock Server 驱动真实 CLI 完成工具往返；IPC cancel 映射 AbortSignal；AR-03 未注册 shell_exec 未进入 ToolInvoker |
+| OpenAI Agents SDK Adapter | ScriptedModel + Chat Completions Mock Server 通过；支持 Streaming、RunState Snapshot Pause/Resume、R2-R4 Approval Gate 与 ToolInvoker AbortSignal；AR-03 未注册 shell_exec 未进入 ToolInvoker |
 | 确定性模型测试 | ScriptedModel / Faux Provider / 本地 Mock Server 均已执行并通过 |
 | 真实外部模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
