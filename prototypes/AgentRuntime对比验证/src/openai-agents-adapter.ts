@@ -5,7 +5,10 @@ import {
   RunState,
   tool,
 } from "@openai/agents";
-import type { RunToolApprovalItem } from "@openai/agents";
+import type {
+  JsonObjectSchemaNonStrict,
+  RunToolApprovalItem,
+} from "@openai/agents";
 import type {
   HarnessAdapter,
   HarnessApprovalDecision,
@@ -73,11 +76,23 @@ function toSdkToolName(platformName: string): string {
 
 function toSdkJsonSchema(
   schema: Record<string, unknown>,
-): Parameters<typeof tool>[0]["parameters"] {
+): JsonObjectSchemaNonStrict<any> {
   const copy = structuredClone(schema);
   delete copy.$schema;
   delete copy.$id;
-  return copy as unknown as Parameters<typeof tool>[0]["parameters"];
+  if (
+    copy.type !== "object" ||
+    typeof copy.properties !== "object" ||
+    copy.properties === null ||
+    Array.isArray(copy.properties)
+  ) {
+    throw new Error("openai_function_tool_requires_object_schema");
+  }
+  if (!Array.isArray(copy.required)) copy.required = [];
+  if (typeof copy.additionalProperties !== "boolean") {
+    copy.additionalProperties = false;
+  }
+  return copy as unknown as JsonObjectSchemaNonStrict<any>;
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
