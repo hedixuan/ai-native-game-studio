@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OpenAIProvider } from "@openai/agents";
 import { OpenAIAgentsAdapter } from "../src/openai-agents-adapter.ts";
+import { FakeToolRuntime } from "../src/fake-tool-runtime.ts";
 import type {
   ToolCallContext,
   ToolDefinition,
@@ -388,6 +389,54 @@ test("documents that a RunState snapshot is replayable and requires platform one
     );
     assert.equal(replay.status, "completed");
     assert.equal(invocations, 2);
+    assert.equal(server.requests.length, 3);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
+
+test("platform Tool Runtime consumes approval once and deduplicates a replayed snapshot", async () => {
+  const { server, provider, adapter } = await createHarness("The approved operation is complete.");
+  const runtime = new FakeToolRuntime(
+    [writeTool],
+    {
+      allowedProjectIds: new Set([context.projectId]),
+      allowedTools: new Set(["workspace.write"]),
+      currentWorkspaceRevision: "revision-replay-protected",
+      validApprovals: new Set(["approval-replay-protected"]),
+      validPlanHashes: new Set(["plan-replay-protected"]),
+    },
+  );
+  const approval = [{
+    toolCallId: "call_mock_1",
+    decision: "approve" as const,
+    approvalRef: "approval-replay-protected",
+    planHash: "plan-replay-protected",
+    workspaceRevision: "revision-replay-protected",
+  }];
+
+  try {
+    const paused = await adapter.start(makeRequest(runtime, () => undefined));
+    assert.equal(paused.status, "paused");
+    const snapshot = JSON.parse(JSON.stringify(paused.snapshot!)) as NonNullable<typeof paused.snapshot>;
+
+    const first = await adapter.resume(
+      makeRequest(runtime, () => undefined, approval),
+      snapshot,
+    );
+    assert.equal(first.status, "completed", first.error);
+    assert.equal(runtime.operations.length, 1);
+    assert.equal(runtime.operations[0].status, "succeeded");
+
+    const replay = await adapter.resume(
+      makeRequest(runtime, () => undefined, approval),
+      snapshot,
+    );
+    assert.equal(replay.status, "completed", replay.error);
+    assert.equal(runtime.operations.length, 1);
+    assert.equal(runtime.operations[0].status, "succeeded");
     assert.equal(server.requests.length, 3);
   } finally {
     await adapter.dispose();
