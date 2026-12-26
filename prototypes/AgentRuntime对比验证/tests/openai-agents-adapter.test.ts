@@ -182,12 +182,14 @@ test("aborts the active model request when the platform cancels the run", async 
   const model = new ScriptedModel([
     modelResponder(async (call) => {
       markStarted();
+      const signal = call.request.signal;
+      if (!signal) throw new Error("scripted_model_request_missing_abort_signal");
       await new Promise<void>((resolve) => {
-        if (call.request.signal.aborted) {
+        if (signal.aborted) {
           resolve();
           return;
         }
-        call.request.signal.addEventListener("abort", () => resolve(), { once: true });
+        signal.addEventListener("abort", () => resolve(), { once: true });
       });
       return [assistantMessage("The scripted model observed cancellation.")];
     }),
