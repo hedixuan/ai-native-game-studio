@@ -57,6 +57,12 @@ interface ToolExecutionDetails {
   };
 }
 
+type AdapterEmitter = (
+  kind: NormalizedEventKind,
+  source?: "harness" | "platform" | "tool-runtime",
+  payload?: Record<string, unknown>,
+) => void;
+
 function toSdkToolName(platformName: string): string {
   const normalized = platformName.replace(/[^a-zA-Z0-9_-]/g, "_");
   if (!normalized || normalized.length > 64) {
@@ -140,7 +146,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     const emit = this.#createEmitter(request);
 
     try {
-      const { agent, registered, agentDefinitionVersion } = this.#buildAgent(request, controller);
+      const { agent, registered, agentDefinitionVersion } = this.#buildAgent(request, controller, emit);
       const runner = new Runner({ tracingDisabled: true });
       emit("run.started", "harness", { sdk: "@openai/agents", version: this.harnessVersion });
 
@@ -187,7 +193,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     const emit = this.#createEmitter(request);
 
     try {
-      const { agent, registered, agentDefinitionVersion } = this.#buildAgent(request, controller);
+      const { agent, registered, agentDefinitionVersion } = this.#buildAgent(request, controller, emit);
       this.#validateSnapshot(request, snapshot, agentDefinitionVersion);
 
       const state = await RunState.fromString(agent, snapshot.opaqueState);
@@ -288,7 +294,11 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     });
   }
 
-  #buildAgent(request: HarnessRunRequest, controller: AbortController) {
+  #buildAgent(
+    request: HarnessRunRequest,
+    controller: AbortController,
+    emit: AdapterEmitter,
+  ) {
     const registered: RegisteredTool[] = [];
     const seen = new Map<string, string>();
 
@@ -313,6 +323,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
           const executionDetails = details as unknown as ToolExecutionDetails | undefined;
           const toolCallId = executionDetails?.toolCall?.callId ??
             executionDetails?.toolCall?.id;
+          if (!toolCallId) throw new Error("openai_tool_call_missing_id");
           const decision = request.approvalDecisions?.find(
             (item) => item.toolCallId === toolCallId,
           );
@@ -326,18 +337,47 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
               : {}),
           };
 
-          emitToolProposal();
-          const outcome = await request.toolInvoker.invoke(
-            invocationContext,
-            definition.name,
-            input,
-            executionDetails?.signal ?? controller.signal,
+          emit("tool.proposed", "harness", {
+            toolCallId,
+            toolName: definition.name,
+            risk: definition.risk,
+          });
+          emit("tool.started", "harness", {
+            toolCallId,
+            toolName: definition.name,
+          });
+
+          let outcome: ToolOutcome;
+          try {
+            outcome = await request.toolInvoker.invoke(
+              invocationContext,
+              definition.name,
+              input,
+              executionDetails?.signal ?? controller.signal,
+            );
+          } catch (error) {
+            emit("tool.failed", "harness", {
+              toolCallId,
+              toolName: definition.name,
+              status: "unknown",
+              reason: "tool_invoker_threw",
+            });
+            controller.abort("tool_invoker_threw");
+            throw error;
+          }
+
+          emit(
+            outcome.status === "succeeded" ? "tool.completed" : "tool.failed",
+            "tool-runtime",
+            {
+              toolCallId,
+              toolName: definition.name,
+              operationId: outcome.operationId,
+              status: outcome.status,
+              reason: outcome.status === "succeeded" ? undefined : outcome.reason,
+            },
           );
           return encodeToolOutcome(outcome);
-
-          function emitToolProposal() {
-            // Tool execution callbacks are reached only after any SDK approval gate.
-          }
         },
       });
     });
@@ -385,7 +425,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
     controller: AbortController,
     registered: RegisteredTool[],
     agentDefinitionVersion: string,
-    emit: ReturnType<OpenAIAgentsAdapter["#createEmitter"]>,
+    emit: AdapterEmitter,
   ): Promise<HarnessRunResult> {
     emit("model.requested", "harness", { attempt: 1 });
     for await (const delta of stream.toTextStream()) {
