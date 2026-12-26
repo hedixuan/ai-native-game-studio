@@ -25,6 +25,8 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
   const agentDir = join(root, "agent");
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
+  await mkdir(join(root, "AppData", "Roaming"), { recursive: true });
+  await mkdir(join(root, "AppData", "Local"), { recursive: true });
 
   const extensionPath = fileURLToPath(
     new URL("../extensions/platform-tools.js", import.meta.url),
@@ -79,20 +81,21 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
   });
 
   let readyTimer: NodeJS.Timeout | undefined;
+  let unsubscribeReady: (() => void) | undefined;
   const ready = new Promise<{ protocolVersion: number; toolNames: string[] }>((resolve, reject) => {
-    const unsubscribe = client.subscribeIpc((message) => {
+    unsubscribeReady = client.subscribeIpc((message) => {
       if (!message || typeof message !== "object") return;
       const record = message as { type?: string; protocolVersion?: number; toolNames?: string[] };
       if (record.type !== "platform_tools_ready") return;
       if (readyTimer) clearTimeout(readyTimer);
-      unsubscribe();
+      unsubscribeReady?.();
       resolve({
         protocolVersion: record.protocolVersion ?? 0,
         toolNames: record.toolNames ?? [],
       });
     });
     readyTimer = setTimeout(() => {
-      unsubscribe();
+      unsubscribeReady?.();
       reject(new Error("real_pi_extension_ready_timeout"));
     }, 20_000);
   });
@@ -110,6 +113,8 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
     assert.equal(closed?.code, 0);
     assert.equal(client.isRunning, false);
   } finally {
+    if (readyTimer) clearTimeout(readyTimer);
+    unsubscribeReady?.();
     await client.dispose().catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
