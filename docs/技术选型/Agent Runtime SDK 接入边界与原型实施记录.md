@@ -97,13 +97,29 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | 统一工具输入 Schema 契约 | 已落盘；Node 24 CI 类型检查通过 |
 | Fake Tool Runtime / Fake Harness | Node 24 CI 测试通过 |
 | Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
-| Pi SDK Adapter | 未实现；等待 ResourceLoader 安全边界验证 |
+| Pi SDK Adapter | 第一版已实现 EmptyResourceLoader、平台 ModelRuntime 注入、工具 allowlist 校验与 ToolInvoker 桥接；Scripted Faux Provider 测试通过 |
 | Pi RPC Framing / Response Router | Node 24 CI 测试通过；完整子进程客户端未实现 |
 | OpenAI Agents SDK Adapter | 第一版工具桥接；Node 24 CI 类型检查与 ScriptedModel 测试通过 |
 | 确定性模型测试 | SDK ScriptedModel 已执行并通过 |
 | 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
-## 8. 当前 OpenAI Adapter 实现范围
+## 8. 当前 Pi SDK Adapter 实现范围
+
+原型文件：
+- `prototypes/AgentRuntime对比验证/src/pi-sdk-adapter.ts`
+- `prototypes/AgentRuntime对比验证/tests/pi-sdk-adapter.test.ts`
+
+已实现：
+- `EmptyPiResourceLoader` 不读取项目或用户目录中的 Extension、Skill、Prompt、Theme、Context File；资源 reload / extend 均为空操作。
+- `SettingsManager.inMemory()` 与 `SessionManager.inMemory()`，并要求注入平台管理的 `ModelRuntime` 与模型；不回退到用户全局 Pi Agent 配置。
+- `noTools: "builtin"` + 显式 `customTools`；创建 Session 后核对活动工具集合必须与平台 allowlist 完全一致。
+- 自定义工具使用 TypeBox `Type.Unsafe` 承载平台 JSON Schema；执行回调只调用 ToolInvoker。
+- 订阅 AgentSession 事件，映射文本增量、工具调用与运行生命周期；ToolInvoker 抛异常时中止 AgentRun 并按 unknown 副作用处理。
+- Faux Provider 驱动确定性测试，不连接真实模型或项目。
+
+明确限制：当前 Adapter 不支持 pause/resume、Session 持久化或进程隔离；取消仅为 best-effort。ToolInvoker 返回 unknown 后，模型仍可能自行提出重复工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 对账。SDK 本身仍运行在宿主 Node 进程内，不能替代 OS Sandbox。
+
+## 9. 当前 OpenAI Adapter 实现范围
 
 原型文件：
 - `prototypes/AgentRuntime对比验证/src/openai-agents-adapter.ts`
@@ -116,11 +132,12 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 下完成类型检查与测试：27 项测试全部通过（Run `51874631247`，Commit `00605d571a954e5d9adada49ef8cb70998f056de`）。这只证明当前 Fake / ScriptedModel Harness 契约与协议模块行为，不代表真实模型、真实工程、Pi Adapter 或 Sandbox 已验证。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 下完成类型检查与测试：当前 31 项测试全部通过（Run `51875431918`，Commit `9fcadfb353c7fb311bb4bedcb915cc96f851a43c`）。测试包含 OpenAI ScriptedModel 与 Pi Faux Provider 的确定性工具调用。这只证明 Fake / Scripted Harness 契约、Adapter 工具桥接与协议模块行为，不代表真实模型、真实工程或 Sandbox 已验证。
 
-## 9. 官方资料
+## 10. 官方资料
 
 - [Pi SDK](https://docs.earendil.com/pi/latest/sdk)
+- [Pi Model Runtime / Faux Provider](https://docs.earendil.com/pi/latest/ai)
 - [Pi RPC Mode](https://docs.earendil.com/pi/latest/rpc)
 - [Pi RPC Commands](https://docs.earendil.com/pi/latest/rpc-commands)
 - [OpenAI Agents SDK - Tools](https://openai.github.io/openai-agents-js/guides/tools/)
