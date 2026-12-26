@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC Harness Adapter / ToolInvoker IPC Bridge，以及 OpenAI Agents SDK / Pi SDK 两种进程内 Adapter。Pi RPC 通过假 CLI 完成集成测试，但尚未启动真实 Pi CLI。Node.js 24.24.0 下类型检查通过，42 项测试全部通过（GitHub Actions Run `51876707441`）。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC Harness Adapter / ToolInvoker IPC Bridge，以及 OpenAI Agents SDK / Pi SDK 两种进程内 Adapter。真实 Pi CLI 1.11.0 已在 Ubuntu 与 Windows Runner 完成受限启动、真实扩展加载和 IPC 工具清单握手。Node.js 24.24.0 下两端类型检查通过，均为 43 项测试全部通过（GitHub Actions Run `51877236564`）。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
@@ -46,4 +46,4 @@ pnpm test
 
 ## 重要限制
 
-测试通过只证明平台契约、Scripted / Faux Harness、假 RPC CLI 与 IPC Tool Bridge 的行为正确，不代表真实 Pi CLI、真实模型或 Sandbox 已验证。
+真实 Pi CLI 验证目前只覆盖启动、CLI 参数、扩展加载和 IPC readiness；尚未执行真实模型请求，也未完成真实模型驱动的 ToolInvoker 调用。测试通过不代表 OS Sandbox 已验证。
