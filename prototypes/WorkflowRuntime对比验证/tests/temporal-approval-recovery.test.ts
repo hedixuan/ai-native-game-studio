@@ -7,6 +7,7 @@ import { createTemporalActivities } from "../src/temporal-activities.ts";
 import { FakeOperationPort } from "../src/fake-operation-port.ts";
 import type {
   OperationIdentity,
+  OperationResult,
   TemporalApprovalWorkflowInput,
 } from "../src/contracts.ts";
 import {
@@ -108,7 +109,7 @@ test("Temporal persists approval wait and retries a committed Activity without d
     assert.equal(port.attempts.get(input.operationIdentity.operationKey), 2);
     assert.equal(await handle.query(queryWorkflowStatus), "succeeded");
   } finally {
-    if (worker.state === "RUNNING") worker.shutdown();
+    try { worker.shutdown(); } catch { /* runUntil may have already shut it down */ }
     await env.teardown();
   }
 });
@@ -123,7 +124,7 @@ test("Temporal resumes a persisted approval wait after the Worker process is rep
   const firstWorkerRun = firstWorker.runUntil(firstWorkerStop);
 
   let secondWorker: Worker | undefined;
-  let secondWorkerRun: Promise<unknown> | undefined;
+  let secondWorkerRun: Promise<OperationResult> | undefined;
   try {
     const handle = await startWorkflow(env, input);
     await waitForStatus(handle, "waiting");
@@ -135,13 +136,18 @@ test("Temporal resumes a persisted approval wait after the Worker process is rep
     secondWorkerRun = secondWorker.runUntil(handle.result());
 
     await handle.executeUpdate(submitApproval, { args: [approval()] });
-    const result = await secondWorkerRun;
+    const result = await secondWorkerRun!;
 
     assert.equal(result.status, "succeeded");
     assert.equal(port.sideEffectCount, 1);
     assert.equal(await handle.query(queryWorkflowStatus), "succeeded");
   } finally {
-    if (secondWorker?.state === "RUNNING") secondWorker.shutdown();
+    stopFirstWorker();
+    await firstWorkerRun.catch(() => undefined);
+    if (secondWorker) {
+      try { secondWorker.shutdown(); } catch { /* runUntil may have already shut it down */ }
+    }
+    await secondWorkerRun?.catch(() => undefined);
     await env.teardown();
   }
 });
@@ -169,7 +175,7 @@ test("Temporal rejects an approval for another approval key without dispatching 
     if (result.status === "failed") assert.equal(result.reason, "approval_rejected");
     assert.equal(port.sideEffectCount, 0);
   } finally {
-    if (worker.state === "RUNNING") worker.shutdown();
+    try { worker.shutdown(); } catch { /* runUntil may have already shut it down */ }
     await env.teardown();
   }
 });
