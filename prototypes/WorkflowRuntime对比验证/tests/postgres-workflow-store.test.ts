@@ -187,7 +187,7 @@ test("PostgreSQL Workflow Store persistence and concurrency invariants", {
         "SELECT event_type FROM workflow_events WHERE workflow_run_id=$1 ORDER BY sequence",
         [input.workflowRunId],
       );
-      assert.deepEqual(events.rows.map((row) => row.event_type), ["workflow.started"]);
+      assert.deepEqual(events.rows.map((row) => row.event_type), ["workflow.started", "workflow.node.running"]);
     } finally {
       await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON workflow_events`);
       await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
