@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { OpenAIProvider } from "@openai/agents";
 import { OpenAIAgentsAdapter } from "../src/openai-agents-adapter.ts";
 import { FakeToolRuntime } from "../src/fake-tool-runtime.ts";
@@ -438,6 +440,88 @@ test("platform Tool Runtime consumes approval once and deduplicates a replayed s
     assert.equal(runtime.operations.length, 1);
     assert.equal(runtime.operations[0].status, "succeeded");
     assert.equal(server.requests.length, 3);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
+
+test("restores a persisted RunState snapshot in a separate Node.js worker process", async () => {
+  const finalText = "The project file was updated after worker restart.";
+  const { server, provider, adapter } = await createHarness(finalText);
+
+  try {
+    const paused = await adapter.start(makeRequest({
+      async invoke() {
+        throw new Error("approval_must_pause_before_tool_dispatch");
+      },
+    }, () => undefined));
+    assert.equal(paused.status, "paused");
+    const persistedSnapshot = JSON.parse(JSON.stringify(paused.snapshot!)) as NonNullable<typeof paused.snapshot>;
+
+    // Simulate the original worker going away before approval is granted.
+    await adapter.dispose();
+    await provider.close();
+
+    const workerPath = fileURLToPath(
+      new URL("./helpers/openai-resume-worker.ts", import.meta.url),
+    );
+    const child = spawn(process.execPath, [
+      "--experimental-strip-types",
+      workerPath,
+    ], {
+      cwd: process.cwd(),
+      env: process.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    const childResult = await new Promise<{
+      code: number | null;
+      stdout: string;
+      stderr: string;
+    }>((resolve, reject) => {
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error("resume_worker_timeout"));
+      }, 20_000);
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+      child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+      child.once("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.once("close", (code) => {
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr });
+      });
+      child.stdin.end(JSON.stringify({
+        baseUrl: server.baseUrl,
+        snapshot: persistedSnapshot,
+        context,
+        approvalDecisions: [{
+          toolCallId: "call_mock_1",
+          decision: "approve",
+          approvalRef: "approval-after-process-restart",
+          planHash: "plan-after-process-restart",
+          workspaceRevision: "revision-after-process-restart",
+        }],
+      }));
+    });
+
+    assert.equal(childResult.code, 0, childResult.stderr);
+    const payload = JSON.parse(childResult.stdout) as {
+      result: { status: string; output?: string; error?: string };
+      invocations: number;
+    };
+    assert.equal(payload.result.status, "completed", payload.result.error);
+    assert.equal(payload.result.output, finalText);
+    assert.equal(payload.invocations, 1);
+    assert.equal(server.requests.length, 2);
   } finally {
     await adapter.dispose();
     await provider.close();
