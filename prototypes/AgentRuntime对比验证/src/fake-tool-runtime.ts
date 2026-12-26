@@ -39,9 +39,18 @@ export class FakeToolRuntime implements ToolInvoker {
     context: ToolCallContext,
     toolName: string,
     rawInput: unknown,
+    signal?: AbortSignal,
   ): Promise<ToolOutcome> {
     const operationId = `op-${this.#nextId++}`;
     const definition = this.#tools.get(toolName);
+
+    if (signal?.aborted) {
+      return this.#record(toolName, {
+        status: "rejected",
+        reason: "tool_invocation_cancelled_before_dispatch",
+        operationId,
+      }, context);
+    }
 
     if (!definition || !this.#policy.allowedTools.has(toolName)) {
       return this.#record(toolName, {
@@ -89,6 +98,14 @@ export class FakeToolRuntime implements ToolInvoker {
       return this.#record(toolName, {
         status: "rejected",
         reason: "input_schema_invalid",
+        operationId,
+      }, context);
+    }
+
+    if (signal?.aborted) {
+      return this.#record(toolName, {
+        status: "rejected",
+        reason: "tool_invocation_cancelled_before_dispatch",
         operationId,
       }, context);
     }
