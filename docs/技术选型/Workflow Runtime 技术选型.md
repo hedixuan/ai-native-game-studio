@@ -70,7 +70,7 @@ Temporal 的 TypeScript SDK 允许使用 async / await 编写 Workflow 和 Activ
 
 Temporal 的 Workflow 必须满足确定性重放。Workflow 代码发生会改变 Command 序列的变更时，不能直接假设旧执行可由新 Worker 无缝接管。
 
-当前官方文档同时提供 Worker Versioning 与 Patching 两类演进方式。若原型采用 Temporal，必须使用当前受支持的 Worker Deployment Version / Workflow Pinning 方案验证版本隔离；不得依赖旧版实验性 Worker Versioning 配置。若部署环境无法采用版本化 Worker，再评估 Patching，并将历史兼容代码的保留周期纳入维护成本。
+当前 Worker Versioning 已于 2026-03-30 进入 GA。若原型采用 Temporal，应使用 Worker Deployment Version、Pinned / Auto-Upgrade 行为与 `workerDeploymentOptions` 验证版本隔离；不得继续使用已弃用的旧 `useVersioning` / Build ID 配置。Pinned Workflow 固定在启动时的 Worker Deployment Version；Auto-Upgrade 可在 Workflow Task 边界升级，但仍需 Replay Compatibility。若部署环境无法采用版本化 Worker，再评估 Patching，并将历史兼容代码的保留周期纳入维护成本。
 
 平台的 Workflow Definition Version 与 Temporal Worker Deployment Version 是两个独立版本：
 - 平台 Definition Version 固定用户设计的节点、边、参数和业务语义。
@@ -78,6 +78,27 @@ Temporal 的 Workflow 必须满足确定性重放。Workflow 代码发生会改�
 - 启动 WorkflowRun 时必须同时固定两类引用，避免只固定图定义却无法重现执行代码。
 
 Temporal Event History 仍然只是执行恢复依据，不替代平台 WorkflowRun、WorkflowNodeRun、Audit 或 Evidence。
+
+### 4.2 当前版本与部署基线
+
+- TypeScript SDK 当前候选版本：所有 `@temporalio/*` 子包统一锁定 `1.28.0`；不得混用不同版本。
+- SDK 官方支持 Node.js 22 / 24 / 26；项目首发以 Node.js 24 验证。
+- Temporal Server 当前候选基线：`1.33.0`。该版本部署前必须先将 PostgreSQL Visibility Schema 更新到 v1.15；不可只升级 Server 镜像而跳过 Schema Migration。
+- Temporal 官方在 2026-12-18 发布的安全公告要求受影响的 Server 版本升级到修复版本；本项目不以 1.29.x、1.30.x 或未修复的 1.31 / 1.32 补丁版本作为新部署基线，候选固定为 1.33.0。
+- 小型自托管部署可先验证 PostgreSQL 同时承担 Persistence 与 Visibility，不预先引入 Elasticsearch；但需确认 PostgreSQL 18 的 Schema、查询计划、备份恢复和资源占用。
+- Temporal 可通过 Docker Compose 自托管，Server 与 Worker 分离；这仍然是额外 Durable Execution 服务，不应将其成本描述为“只增加一个 npm 包”。
+
+### 4.3 Activity、消息与取消语义
+
+- Workflow 代码必须确定性；数据库查询、模型调用、文件系统、外部 API 和其他非确定性副作用必须放在 Activity 中。
+- Activity 默认会按 Retry Policy 重试；Workflow 本身默认不自动重试。必须显式配置最大尝试次数、退避、超时和不可重试错误分类。
+- Activity 可能在外部副作用完成、但结果尚未写入 Temporal History 时被重试。Activity 必须使用稳定幂等键；推荐由 WorkflowRun ID + Activity ID 派生，并由平台 Operation Store 进行去重和 Reconcile。
+- Signal 是异步单向消息，调用方不能等待 Handler 的处理结果；Update 是可追踪的同步消息，支持 Validator 拒绝请求并返回处理结果。平台人工审批若要求确认接受 / 拒绝结果，应使用平台 API 完成权威授权，再通过 Update 推进 Workflow；不能把 Temporal Update 的成功等同于审批授权。
+- Activity 取消必须结合 Heartbeat 验证。默认 `TRY_CANCEL` 可能在 Activity 真正停止前让 Workflow 继续；需要确保旧操作已停止后才能补偿时，应验证 `WAIT_CANCELLATION_COMPLETED`，并要求 Activity 定期 Heartbeat。取消信号不代表外部副作用已回滚。
+
+### 4.4 Temporal 测试方式
+
+Temporal TypeScript SDK 提供 `@temporalio/testing` 与 `TestWorkflowEnvironment`，可运行真实 Worker / Workflow 集成测试，并通过 Time Skipping 加速长时间 Timer。原型应优先使用集成测试，而不是只 Mock Workflow API；同时需要单独保留真实 Server / PostgreSQL 部署验证。测试 Server 下载、平台与操作系统兼容性、CI 耗时需纳入维护成本。
 
 ## 5. Restate
 
