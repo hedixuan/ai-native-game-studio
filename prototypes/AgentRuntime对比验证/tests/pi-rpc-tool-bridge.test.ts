@@ -1,0 +1,213 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PiRpcProcessClient } from "../src/pi-rpc-process-client.ts";
+import { PiRpcToolBridge } from "../src/pi-rpc-tool-bridge.ts";
+import type {
+  HarnessRunRequest,
+  ToolCallContext,
+  ToolDefinition,
+  ToolInvoker,
+  ToolOutcome,
+} from "../src/contracts.ts";
+
+const context: ToolCallContext = {
+  projectId: "project-rpc",
+  taskRunId: "task-rpc-1",
+  agentRunId: "agent-rpc-1",
+  workspaceId: "workspace-rpc",
+};
+
+const readTool: ToolDefinition<{ path: string }> = {
+  name: "workspace.read",
+  risk: "R0",
+  description: "Read a file from the authorized fixture workspace.",
+  inputSchema: {
+    type: "object",
+    properties: { path: { type: "string" } },
+    required: ["path"],
+    additionalProperties: false,
+  },
+  parseInput(value) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("path" in value) ||
+      typeof value.path !== "string"
+    ) {
+      throw new Error("invalid_input");
+    }
+    return { path: value.path };
+  },
+};
+
+const fakeBridgeCli = `
+let buffer = Buffer.alloc(0);
+process.on("message", (message) => {
+  if (!message || typeof message !== "object") return;
+  if (message.type === "platform_tool_result" || message.type === "platform_tool_error") {
+    process.send({ type: "bridge_ack", id: message.id, outcome: message.outcome, reason: message.reason });
+    process.stdout.write(JSON.stringify({ type: "agent_settled", aborted: false }) + "\\n");
+  }
+});
+process.stdin.on("data", (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (true) {
+    const newline = buffer.indexOf(0x0a);
+    if (newline < 0) break;
+    const line = buffer.subarray(0, newline);
+    buffer = buffer.subarray(newline + 1);
+    if (!line.length) continue;
+    const command = JSON.parse(line.toString("utf8"));
+    if (command.type === "get_state") {
+      process.stdout.write(JSON.stringify({
+        id: command.id, type: "response", command: command.type,
+        success: true, data: { isStreaming: false }
+      }) + "\\n");
+    } else if (command.type === "prompt") {
+      process.stdout.write(JSON.stringify({
+        id: command.id, type: "response", command: command.type,
+        success: true, data: { disposition: "started" }
+      }) + "\\n");
+      process.send({
+        type: "platform_tool_call",
+        id: "ipc-call-1",
+        toolCallId: "tool-call-1",
+        toolName: process.env.TEST_TOOL_NAME,
+        input: { path: "project.json" }
+      });
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+async function withRpcProcess(
+  toolName: string,
+  run: (client: PiRpcProcessClient) => Promise<void>,
+) {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-rpc-bridge-"));
+  const modulePath = join(cwd, "fake-pi-cli.js");
+  await writeFile(modulePath, fakeBridgeCli);
+  const client = new PiRpcProcessClient({
+    modulePath,
+    args: [],
+    cwd,
+    env: {
+      PATH: process.env.PATH ?? "",
+      TEST_TOOL_NAME: toolName,
+    },
+    startupTimeoutMs: 5_000,
+    commandTimeoutMs: 5_000,
+    settleTimeoutMs: 5_000,
+    shutdownTimeoutMs: 2_000,
+  });
+  try {
+    await client.start();
+    await run(client);
+  } finally {
+    await client.dispose().catch(() => undefined);
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+function makeRequest(toolInvoker: ToolInvoker, tools: ToolDefinition[] = [readTool]): HarnessRunRequest {
+  return {
+    context,
+    prompt: "Inspect the project.",
+    tools,
+    toolInvoker,
+    emit() {},
+  };
+}
+
+test("bridges an RPC extension tool call through the platform ToolInvoker", async () => {
+  await withRpcProcess("workspace.read", async (client) => {
+    const invocations: Array<{ toolName: string; input: unknown }> = [];
+    const outcome: ToolOutcome = {
+      status: "succeeded",
+      value: { name: "fixture-game" },
+      operationId: "rpc-operation-1",
+    };
+    const toolInvoker: ToolInvoker = {
+      async invoke(_context, toolName, input) {
+        invocations.push({ toolName, input });
+        return outcome;
+      },
+    };
+    const observed: Array<{ toolCallId: string; toolName: string; outcome: ToolOutcome }> = [];
+    const bridge = new PiRpcToolBridge({
+      client,
+      request: makeRequest(toolInvoker),
+      onOutcome(toolCallId, toolName, result) {
+        observed.push({ toolCallId, toolName, outcome: result });
+      },
+    });
+    bridge.start();
+
+    const ackPromise = new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("bridge_ack_timeout")), 2_000);
+      const unsubscribe = client.subscribeIpc((message) => {
+        const record = message as { type?: string };
+        if (record.type === "bridge_ack") {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(message);
+        }
+      });
+    });
+    await client.promptAndWait("Inspect the project.");
+    const ack = await ackPromise as { outcome: ToolOutcome };
+
+    assert.deepEqual(invocations, [{
+      toolName: "workspace.read",
+      input: { path: "project.json" },
+    }]);
+    assert.deepEqual(observed, [{
+      toolCallId: "tool-call-1",
+      toolName: "workspace.read",
+      outcome,
+    }]);
+    assert.deepEqual(ack.outcome, outcome);
+    await bridge.dispose();
+  });
+});
+
+test("rejects an IPC tool call outside the platform allowlist", async () => {
+  await withRpcProcess("workspace.write", async (client) => {
+    let invocations = 0;
+    let fatal: Error | undefined;
+    const bridge = new PiRpcToolBridge({
+      client,
+      request: makeRequest({
+        async invoke() {
+          invocations += 1;
+          throw new Error("must_not_dispatch");
+        },
+      }),
+      onFatal(error) { fatal = error; },
+    });
+    bridge.start();
+
+    const ackPromise = new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("bridge_ack_timeout")), 2_000);
+      const unsubscribe = client.subscribeIpc((message) => {
+        const record = message as { type?: string };
+        if (record.type === "bridge_ack") {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(message);
+        }
+      });
+    });
+    await client.promptAndWait("Try an unregistered tool.");
+    const ack = await ackPromise as { reason: string };
+
+    assert.equal(invocations, 0);
+    assert.match(fatal?.message ?? "", /pi_rpc_tool_not_allowlisted/);
+    assert.equal(ack.reason, "platform_tool_not_allowlisted");
+    await bridge.dispose();
+  });
+});
