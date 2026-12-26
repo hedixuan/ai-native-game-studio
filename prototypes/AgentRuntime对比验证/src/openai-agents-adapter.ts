@@ -5,10 +5,7 @@ import {
   RunState,
   tool,
 } from "@openai/agents";
-import type {
-  JsonObjectSchemaNonStrict,
-  RunToolApprovalItem,
-} from "@openai/agents";
+import type { RunToolApprovalItem } from "@openai/agents";
 import type {
   HarnessAdapter,
   HarnessApprovalDecision,
@@ -35,6 +32,13 @@ export interface OpenAIAgentsAdapterOptions {
 interface RegisteredTool {
   sdkName: string;
   definition: ToolDefinition;
+}
+
+interface OpenAIJsonObjectSchema {
+  type: "object";
+  properties: Record<string, any>;
+  required: string[];
+  additionalProperties: boolean;
 }
 
 interface ApprovalState {
@@ -76,7 +80,7 @@ function toSdkToolName(platformName: string): string {
 
 function toSdkJsonSchema(
   schema: Record<string, unknown>,
-): JsonObjectSchemaNonStrict<any> {
+): OpenAIJsonObjectSchema {
   const copy = structuredClone(schema);
   delete copy.$schema;
   delete copy.$id;
@@ -92,7 +96,13 @@ function toSdkJsonSchema(
   if (typeof copy.additionalProperties !== "boolean") {
     copy.additionalProperties = false;
   }
-  return copy as unknown as JsonObjectSchemaNonStrict<any>;
+  return {
+    ...copy,
+    type: "object",
+    properties: copy.properties as Record<string, any>,
+    required: copy.required as string[],
+    additionalProperties: copy.additionalProperties as boolean,
+  };
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
