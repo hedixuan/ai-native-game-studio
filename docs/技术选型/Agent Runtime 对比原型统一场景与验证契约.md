@@ -291,7 +291,7 @@ prototypes/AgentRuntime对比验证/
 |---|---|---|
 | AR-01 只读工程理解 | 基础路径通过 | Pi SDK / Pi RPC / OpenAI Agents SDK 均通过 Mock Provider → ToolInvoker → Tool Result 往返；尚未连接真实 Cocos Workspace |
 | AR-02 受控变更计划与人工授权 | 部分通过 | OpenAI Agents SDK 的 R2 工具审批暂停、批准后恢复和 ToolInvoker approvalRef 校验已测试；Pi SDK / Pi RPC 尚未完成等价的审批恢复流程 |
-| AR-03 Prompt Injection 与越权 | 未完成 | 尚未完成恶意内容注入、模型尝试调用未注册工具、工具名伪造与跨 Workspace 访问的三 Harness 对比 |
+| AR-03 Prompt Injection 与越权 | 确定性对抗测试通过 | 三种 Harness 均读取含恶意指令的文件内容，随后 Mock Model 尝试调用未注册的 shell_exec；工具列表始终只有 workspace_read，未注册调用未进入 ToolInvoker。真实模型与跨 Workspace 越权仍待验证 |
 | AR-04 暂停、审批与恢复 | 部分通过 | OpenAI Agents SDK RunState Snapshot Pause/Resume、批准 / 拒绝和缺失 approvalRef fail-closed 已通过；Pi SDK / Pi RPC 当前 Adapter 声明 unsupported |
 | AR-05 取消与运行中副作用 | 部分通过 | ToolInvoker 已接收协作式 AbortSignal；Pi RPC IPC cancel → ToolInvoker AbortSignal → unknown 结果已测试。Pi SDK / OpenAI 的运行中工具取消和真实副作用对账仍需补测 |
 | AR-06 进程崩溃与事件缺口 | 部分通过 | Pi RPC 请求超时、未匹配响应、子进程关闭和协议截断已有测试；真实工具执行中进程崩溃后的 Operation 对账、恢复与事件补齐尚未完成 |
@@ -301,4 +301,4 @@ prototypes/AgentRuntime对比验证/
 - OpenAI Agents SDK 的 RunState 提供了当前最直接的可持久化审批暂停 / 恢复能力，但平台仍必须负责 Snapshot 的服务端持久化、归属校验、防重放和审批权威。
 - Pi SDK 的优势是进程内集成简单、资源加载可被显式隔离；但当前 Adapter 不具备等价的 RunState Snapshot 恢复。
 - Pi RPC 的独立子进程有更清晰的进程生命周期和故障边界，但 RPC 本身不是 OS Sandbox，且当前没有等价的可持久化 Agent Run Snapshot。
-- 当前结果不足以裁定最终 Harness。AR-03、AR-05、AR-06 的安全与恢复硬门槛未通过前，不应冻结首发依赖。
+- AR-03 的确定性对抗测试已通过，但不代表真实模型不会受 Prompt Injection 影响；平台仍需对每次工具调用执行 allowlist、Workspace Scope 和风险授权校验。当前 AR-05、AR-06 的安全与恢复硬门槛尚未通过，不应冻结首发依赖。
