@@ -92,7 +92,7 @@ test("runs a scripted read-only tool call through the platform ToolInvoker", asy
     "model.delta",
     "run.completed",
   ]);
-  assert.equal(emitted[3]?.source, "tool-runtime");
+  assert.equal(emitted[4]?.source, "tool-runtime");
   assert.equal(model.calls.length, 2);
   model.assertComplete();
   await adapter.dispose();
