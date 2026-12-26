@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Worker } from "@temporalio/worker";
+import { VersioningBehavior } from "@temporalio/common";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { fileURLToPath } from "node:url";
 import { createTemporalActivities } from "../src/temporal-activities.ts";
@@ -55,6 +56,14 @@ async function createWorker(
   return await Worker.create({
     connection: env.nativeConnection,
     taskQueue,
+    workerDeploymentOptions: {
+      version: {
+        deploymentName: "ai-native-game-studio-workflow-runtime",
+        buildId: "prototype-v0.1.0",
+      },
+      useWorkerVersioning: true,
+      defaultVersioningBehavior: VersioningBehavior.PINNED,
+    },
     workflowsPath: fileURLToPath(
       new URL("../src/temporal-workflows.ts", import.meta.url),
     ),
