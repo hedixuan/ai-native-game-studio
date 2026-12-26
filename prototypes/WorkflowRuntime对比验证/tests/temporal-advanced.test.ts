@@ -174,7 +174,7 @@ test("Temporal Worker Versioning keeps a Pinned execution on its original build"
 
     await oldHandle.signal(releaseVersionedWorkflow);
     await new Promise((resolve) => setTimeout(resolve, 250));
-    stopV2();
+    stopV2?.();
     await workerRunV2;
 
     replacementV1 = await createWorker(env, port, "build-v1");
