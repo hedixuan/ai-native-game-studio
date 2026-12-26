@@ -26,6 +26,20 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
 
+  const extensionPath = fileURLToPath(
+    new URL("../extensions/platform-tools.js", import.meta.url),
+  );
+  const manifest = [{
+    sdkName: "workspace_read",
+    platformName: "workspace.read",
+    description: "Read an authorized fixture file.",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string" } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+  }];
   const client = new PiRpcProcessClient({
     modulePath: await resolvePiCliPath(),
     args: [
@@ -40,6 +54,8 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
       "--no-prompt-templates",
       "--no-themes",
       "--no-context-files",
+      "--extension", extensionPath,
+      "--tools", "workspace_read",
     ],
     cwd,
     env: {
@@ -55,14 +71,37 @@ test("starts the pinned Pi 1.11.0 CLI in restricted RPC mode and shuts it down",
       TEMP: tmpdir(),
       TMP: tmpdir(),
       PI_OFFLINE: "1",
+      PLATFORM_TOOL_MANIFEST: JSON.stringify(manifest),
     },
     startupTimeoutMs: 20_000,
     commandTimeoutMs: 20_000,
     shutdownTimeoutMs: 5_000,
   });
 
+  let readyTimer: NodeJS.Timeout | undefined;
+  const ready = new Promise<{ protocolVersion: number; toolNames: string[] }>((resolve, reject) => {
+    const unsubscribe = client.subscribeIpc((message) => {
+      if (!message || typeof message !== "object") return;
+      const record = message as { type?: string; protocolVersion?: number; toolNames?: string[] };
+      if (record.type !== "platform_tools_ready") return;
+      if (readyTimer) clearTimeout(readyTimer);
+      unsubscribe();
+      resolve({
+        protocolVersion: record.protocolVersion ?? 0,
+        toolNames: record.toolNames ?? [],
+      });
+    });
+    readyTimer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error("real_pi_extension_ready_timeout"));
+    }, 20_000);
+  });
+
   try {
     await client.start();
+    const extensionReady = await ready;
+    assert.equal(extensionReady.protocolVersion, 1);
+    assert.deepEqual(extensionReady.toolNames, ["workspace_read"]);
     assert.equal(client.isRunning, true);
     const state = await client.request("get_state");
     const data = state.data as { isStreaming?: boolean } | undefined;
