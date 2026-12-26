@@ -325,6 +325,9 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
         resolveBridgeReady = resolve;
         rejectBridgeReady = reject;
       });
+      // The extension can report readiness before client.start() resolves.
+      // Attach a rejection observer now to avoid a transient unhandled rejection.
+      void bridgeReady.catch(() => undefined);
       if (manifest.length > 0) {
         const expectedToolNames = manifest.map((entry) => entry.sdkName).sort();
         unsubscribeReady = client.subscribeIpc((message) => {
