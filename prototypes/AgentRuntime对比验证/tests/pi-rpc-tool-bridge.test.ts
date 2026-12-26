@@ -290,3 +290,69 @@ test("forwards RPC tool cancellation to the platform ToolInvoker signal", async 
     await bridge.dispose();
   }, { TEST_CANCEL_TOOL: "1" });
 });
+
+test("AR-06: child process crash after dispatch preserves unknown ToolInvoker outcome without retry", async () => {
+  await withRpcProcess("workspace.read", async (client) => {
+    let resolveStarted!: (signal: AbortSignal) => void;
+    const started = new Promise<AbortSignal>((resolve) => { resolveStarted = resolve; });
+    let invocationCount = 0;
+    let observedSignal: AbortSignal | undefined;
+    const outcomes: ToolOutcome[] = [];
+    const toolInvoker: ToolInvoker = {
+      async invoke(_context, _toolName, _input, signal) {
+        assert.ok(signal);
+        invocationCount += 1;
+        observedSignal = signal;
+        resolveStarted(signal);
+        return await new Promise<ToolOutcome>((resolve) => {
+          const finishUnknown = () => resolve({
+            status: "unknown",
+            reason: "child_process_lost_before_tool_result_ack",
+            operationId: "ar06-crash-operation-1",
+          });
+          if (signal.aborted) finishUnknown();
+          else signal.addEventListener("abort", finishUnknown, { once: true });
+        });
+      },
+    };
+    const bridge = new PiRpcToolBridge({
+      client,
+      request: makeRequest(toolInvoker),
+      onOutcome(_toolCallId, _toolName, outcome) {
+        outcomes.push(outcome);
+      },
+    });
+    bridge.start();
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("tool_dispatch_start_timeout")), 2_000);
+    });
+    const promptResult = client.promptAndWait("Dispatch a tool and then crash.")
+      .then(
+        () => ({ status: "resolved" as const }),
+        (error: unknown) => ({ status: "rejected" as const, error }),
+      );
+
+    try {
+      const signal = await Promise.race([started, timeout]);
+      if (timer) clearTimeout(timer);
+      const processResult = await promptResult;
+      assert.equal(processResult.status, "rejected");
+      assert.equal(invocationCount, 1);
+      assert.equal(observedSignal, signal);
+      await bridge.dispose();
+
+      assert.equal(signal.aborted, true);
+      assert.equal(outcomes.length, 1);
+      assert.equal(outcomes[0].status, "unknown");
+      if (outcomes[0].status === "unknown") {
+        assert.equal(outcomes[0].operationId, "ar06-crash-operation-1");
+      }
+      assert.equal(invocationCount, 1);
+    } finally {
+      if (timer) clearTimeout(timer);
+      await bridge.dispose().catch(() => undefined);
+    }
+  }, { TEST_CRASH_AFTER_TOOL: "1" });
+});
