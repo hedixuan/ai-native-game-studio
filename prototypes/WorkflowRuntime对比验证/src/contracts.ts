@@ -112,6 +112,7 @@ export interface OperationPort {
     identity: OperationIdentity;
     payload: Record<string, unknown>;
     signal: AbortSignal;
+    heartbeat(details?: unknown): void;
   }): Promise<OperationResult>;
   reconcile(identity: OperationIdentity): Promise<OperationResult>;
 }
@@ -139,6 +140,15 @@ export interface WorkflowRunSnapshot {
   approvalDecisions: Record<string, ApprovalDecision>;
   operationResults: Record<string, OperationResult>;
   eventSequence: number;
+}
+
+export interface TemporalApprovalWorkflowInput {
+  workflowRunId: string;
+  taskRunId: string;
+  approvalKey: string;
+  approvalTimeoutMs: number;
+  operationIdentity: OperationIdentity;
+  operationPayload: Record<string, unknown>;
 }
 
 export interface WorkflowRuntimeAdapter {
