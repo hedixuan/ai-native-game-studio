@@ -1,5 +1,5 @@
 import { Agent, Runner, tool } from "@openai/agents";
-import type { JsonSchemaDefinition, Model } from "@openai/agents";
+import type { JsonObjectSchemaStrict, Model } from "@openai/agents";
 import type {
   HarnessAdapter,
   HarnessCapabilities,
@@ -31,13 +31,13 @@ function toSdkToolName(platformName: string): string {
   return normalized;
 }
 
-function toSdkJsonSchema(schema: ToolDefinition["inputSchema"]): JsonSchemaDefinition {
+function toSdkJsonSchema(schema: ToolDefinition["inputSchema"]): JsonObjectSchemaStrict<any> {
   const normalized = structuredClone(schema) as Record<string, unknown>;
   // Draft metadata is useful in platform contracts but is not part of the
   // model-facing function parameter schema.
   delete normalized.$schema;
   delete normalized.$id;
-  return normalized as JsonSchemaDefinition;
+  return normalized as JsonObjectSchemaStrict<any>;
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
