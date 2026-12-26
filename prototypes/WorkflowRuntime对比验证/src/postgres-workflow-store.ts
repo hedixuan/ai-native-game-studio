@@ -367,20 +367,115 @@ export class PostgresWorkflowStore {
     };
   }
 
-  async recordOperationResult(
-    operationKey: string,
-    result: OperationResult,
-  ): Promise<boolean> {
+  async claimOperation(input: {
+    operationKey: string;
+    ownerId: string;
+    leaseSeconds: number;
+  }): Promise<{
+    operationId: string;
+    operationKey: string;
+    status: string;
+    attemptCount: number;
+    leaseOwner?: string;
+    leaseUntil?: string;
+    fencingToken: number;
+  } | null> {
+    if (!Number.isFinite(input.leaseSeconds) || input.leaseSeconds <= 0) {
+      throw new TypeError("leaseSeconds_must_be_positive");
+    }
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        `SELECT operation_id, operation_key, status, attempt_count,
+                lease_until, fencing_token
+         FROM workflow_operations
+         WHERE operation_key=$1
+         FOR UPDATE`,
+        [input.operationKey],
+      );
+      if (!selected.rowCount) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+      const row = selected.rows[0];
+      if (
+        row.status === "running" &&
+        row.lease_until &&
+        new Date(row.lease_until).getTime() <= Date.now()
+      ) {
+        // A lost lease does not prove the external side effect failed.
+        // Mark it unknown and require Reconcile instead of redispatching.
+        await client.query(
+          `UPDATE workflow_operations
+           SET status='unknown', lease_owner=NULL, lease_until=NULL,
+               updated_at=clock_timestamp()
+           WHERE operation_key=$1 AND status='running'`,
+          [input.operationKey],
+        );
+        await client.query("COMMIT");
+        return {
+          operationId: row.operation_id,
+          operationKey: row.operation_key,
+          status: "unknown",
+          attemptCount: Number(row.attempt_count),
+          fencingToken: Number(row.fencing_token),
+        };
+      }
+      if (row.status !== "pending") {
+        await client.query("COMMIT");
+        return null;
+      }
+      const updated = await client.query(
+        `UPDATE workflow_operations
+         SET status='running', lease_owner=$2,
+             lease_until=clock_timestamp()+make_interval(secs=>$3::double precision),
+             fencing_token=fencing_token+1, attempt_count=attempt_count+1,
+             updated_at=clock_timestamp()
+         WHERE operation_key=$1
+         RETURNING operation_id, operation_key, status, attempt_count,
+                   lease_owner, lease_until, fencing_token`,
+        [input.operationKey, input.ownerId, input.leaseSeconds],
+      );
+      await client.query("COMMIT");
+      const claimed = updated.rows[0];
+      return {
+        operationId: claimed.operation_id,
+        operationKey: claimed.operation_key,
+        status: claimed.status,
+        attemptCount: Number(claimed.attempt_count),
+        leaseOwner: claimed.lease_owner,
+        leaseUntil: new Date(claimed.lease_until).toISOString(),
+        fencingToken: Number(claimed.fencing_token),
+      };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async recordOperationResult(input: {
+    operationKey: string;
+    ownerId: string;
+    fencingToken: number;
+    result: OperationResult;
+  }): Promise<boolean> {
     const updated = await this.#pool.query(
       `UPDATE workflow_operations
-       SET status=$2, result_snapshot=$3::jsonb,
-           completed_at=CASE WHEN $2 IN ('succeeded','failed') THEN clock_timestamp() ELSE NULL END,
+       SET status=$4, result_snapshot=$5::jsonb,
+           lease_owner=NULL, lease_until=NULL,
+           completed_at=CASE WHEN $4 IN ('succeeded','failed') THEN clock_timestamp() ELSE NULL END,
            updated_at=clock_timestamp()
-       WHERE operation_key=$1 AND status IN ('pending','running','unknown','reconciling')`,
+       WHERE operation_key=$1 AND lease_owner=$2 AND fencing_token=$3
+         AND lease_until>clock_timestamp() AND status='running'`,
       [
-        operationKey,
-        result.status,
-        JSON.stringify(result),
+        input.operationKey,
+        input.ownerId,
+        input.fencingToken,
+        input.result.status,
+        JSON.stringify(input.result),
       ],
     );
     return updated.rowCount === 1;
