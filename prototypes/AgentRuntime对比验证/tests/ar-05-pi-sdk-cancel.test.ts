@@ -113,12 +113,12 @@ test("AR-05: Pi SDK cancellation reaches an in-flight ToolInvoker", async () => 
         toolInvoker,
         emit: () => undefined,
       });
-      const signal = await Promise.race([
-        started,
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("tool_invoker_start_timeout")), 10_000),
-        ),
-      ]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("tool_invoker_start_timeout")), 10_000);
+      });
+      const signal = await Promise.race([started, timeout]);
+      if (timer) clearTimeout(timer);
       await adapter.cancel(context.agentRunId, "user_cancelled");
       const result = await run;
 
