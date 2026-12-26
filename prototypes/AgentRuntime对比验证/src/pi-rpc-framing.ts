@@ -9,13 +9,16 @@ export type PiRpcProtocolErrorCode =
   | "truncated_record";
 
 export class PiRpcProtocolError extends Error {
+  readonly code: PiRpcProtocolErrorCode;
+
   constructor(
-    readonly code: PiRpcProtocolErrorCode,
+    code: PiRpcProtocolErrorCode,
     message: string,
     options?: ErrorOptions,
   ) {
     super(message, options);
     this.name = "PiRpcProtocolError";
+    this.code = code;
   }
 }
 
