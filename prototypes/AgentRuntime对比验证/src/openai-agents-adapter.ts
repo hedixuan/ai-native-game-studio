@@ -31,13 +31,37 @@ function toSdkToolName(platformName: string): string {
   return normalized;
 }
 
-function toSdkJsonSchema(schema: ToolDefinition["inputSchema"]): NonNullable<Parameters<typeof tool>[0]["parameters"]> {
+type OpenAIFunctionParameterSchema = {
+  type: "object";
+  properties: Record<string, Record<string, any>>;
+  required: string[];
+  additionalProperties: false;
+};
+
+function toSdkJsonSchema(schema: ToolDefinition["inputSchema"]): OpenAIFunctionParameterSchema {
   const normalized = structuredClone(schema) as Record<string, unknown>;
   // Draft metadata is useful in platform contracts but is not part of the
   // model-facing function parameter schema.
   delete normalized.$schema;
   delete normalized.$id;
-  return normalized as NonNullable<Parameters<typeof tool>[0]["parameters"]>;
+
+  const properties = normalized.properties;
+  if (typeof properties !== "object" || properties === null || Array.isArray(properties)) {
+    throw new Error("openai_tool_schema_requires_properties_object");
+  }
+  const propertyNames = Object.keys(properties);
+  const required = normalized.required;
+  if (!Array.isArray(required) || !required.every((item) => typeof item === "string")) {
+    throw new Error("openai_tool_schema_requires_required_array");
+  }
+  if (propertyNames.some((name) => !required.includes(name))) {
+    throw new Error("openai_strict_schema_requires_all_properties_required");
+  }
+  if (normalized.additionalProperties !== false) {
+    throw new Error("openai_strict_schema_requires_additional_properties_false");
+  }
+
+  return normalized as OpenAIFunctionParameterSchema;
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
