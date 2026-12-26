@@ -14,6 +14,7 @@ export class FakeOperationPort implements OperationPort {
   readonly #results = new Map<string, OperationResult>();
   readonly #failedAfterCommit = new Set<string>();
   readonly #attempts = new Map<string, number>();
+  readonly cancelledOperationKeys = new Set<string>();
   sideEffectCount = 0;
 
   constructor(options: FakeOperationPortOptions = {}) {
@@ -50,6 +51,7 @@ export class FakeOperationPort implements OperationPort {
       const startedAt = Date.now();
       while (Date.now() - startedAt < delayMs) {
         if (input.signal.aborted) {
+          this.cancelledOperationKeys.add(key);
           return {
             status: "unknown",
             reason: "cancelled_after_dispatch_outcome_unknown",
