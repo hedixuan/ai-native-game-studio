@@ -145,6 +145,56 @@ test("PostgreSQL Workflow Store persistence and concurrency invariants", {
     }
   });
 
+  await t.test("NodeRun state and event append roll back together", async () => {
+    const { input } = await createRun();
+    const claim = await store.claimReadyNode({ ownerId: "worker-atomic", leaseSeconds: 30 });
+    assert.ok(claim);
+    const suffix = randomUUID().replaceAll("-", "");
+    const functionName = `fail_workflow_event_${suffix}`;
+    const triggerName = `fail_workflow_event_trigger_${suffix}`;
+    try {
+      await pool.query(`
+        CREATE FUNCTION ${functionName}() RETURNS trigger AS $
+        BEGIN
+          IF NEW.event_type = 'workflow.node.succeeded' THEN
+            RAISE EXCEPTION 'simulated_event_write_failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $ LANGUAGE plpgsql
+      `);
+      await pool.query(`
+        CREATE TRIGGER ${triggerName}
+        BEFORE INSERT ON workflow_events
+        FOR EACH ROW EXECUTE FUNCTION ${functionName}()
+      `);
+      await assert.rejects(
+        store.completeNode({
+          nodeRunId: claim.nodeRunId,
+          ownerId: claim.leaseOwner,
+          fencingToken: claim.fencingToken,
+          status: "succeeded",
+          output: { committed: true },
+        }),
+        /simulated_event_write_failure/,
+      );
+      const node = await pool.query(
+        "SELECT status FROM workflow_node_runs WHERE node_run_id=$1",
+        [claim.nodeRunId],
+      );
+      assert.equal(node.rows[0].status, "running");
+      const events = await pool.query(
+        "SELECT event_type FROM workflow_events WHERE workflow_run_id=$1 ORDER BY sequence",
+        [input.workflowRunId],
+      );
+      assert.deepEqual(events.rows.map((row) => row.event_type), ["workflow.started"]);
+    } finally {
+      await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON workflow_events`);
+      await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
+      await cleanup(input.workflowRunId);
+    }
+  });
+
   await t.test("approval is bound to plan and workspace revision, then consumed once with its Operation", async () => {
     const { input, nodeRunIds } = await createRun();
     const approvalRef = randomUUID();
