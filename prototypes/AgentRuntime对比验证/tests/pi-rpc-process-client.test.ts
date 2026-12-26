@@ -106,3 +106,53 @@ test("rejects concurrent promptAndWait calls", async () => {
     await first;
   });
 });
+
+test("rejects a prompt when the child exits before agent_settled", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-rpc-exit-"));
+  const script = String.raw`
+let buffer = Buffer.alloc(0);
+process.stdin.on("data", (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (true) {
+    const newline = buffer.indexOf(0x0a);
+    if (newline < 0) break;
+    const line = buffer.subarray(0, newline);
+    buffer = buffer.subarray(newline + 1);
+    if (!line.length) continue;
+    const command = JSON.parse(line.toString("utf8"));
+    const data = command.type === "get_state"
+      ? { isStreaming: false }
+      : { disposition: "started" };
+    process.stdout.write(JSON.stringify({
+      id: command.id,
+      type: "response",
+      command: command.type,
+      success: true,
+      data
+    }) + "\n");
+    if (command.type === "prompt") setTimeout(() => process.exit(2), 20);
+  }
+});
+`;
+  const client = new PiRpcProcessClient({
+    command: process.execPath,
+    args: ["-e", script],
+    cwd,
+    env: { PATH: process.env.PATH ?? "" },
+    startupTimeoutMs: 5_000,
+    commandTimeoutMs: 5_000,
+    settleTimeoutMs: 5_000,
+    shutdownTimeoutMs: 2_000,
+  });
+
+  try {
+    await client.start();
+    await assert.rejects(
+      client.promptAndWait("Exit before settle."),
+      /pi_rpc_process_closed_before_agent_settled/,
+    );
+  } finally {
+    await client.dispose().catch(() => undefined);
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
