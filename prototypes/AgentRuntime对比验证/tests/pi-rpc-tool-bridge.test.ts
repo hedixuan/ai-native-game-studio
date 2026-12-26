@@ -77,15 +77,19 @@ process.stdin.on("data", (chunk) => {
         toolCallId: "tool-call-1",
         toolName: process.env.TEST_TOOL_NAME,
         input: { path: "project.json" }
+      }, () => {
+        if (process.env.TEST_CRASH_AFTER_TOOL === "1") {
+          setTimeout(() => process.exit(17), 30);
+        }
+        if (process.env.TEST_CANCEL_TOOL === "1") {
+          setTimeout(() => process.send({
+            type: "platform_tool_cancel",
+            id: "ipc-call-1",
+            toolCallId: "tool-call-1",
+            toolName: process.env.TEST_TOOL_NAME
+          }), 10);
+        }
       });
-      if (process.env.TEST_CANCEL_TOOL === "1") {
-        setTimeout(() => process.send({
-          type: "platform_tool_cancel",
-          id: "ipc-call-1",
-          toolCallId: "tool-call-1",
-          toolName: process.env.TEST_TOOL_NAME
-        }), 10);
-      }
     }
   }
 });
