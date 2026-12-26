@@ -231,8 +231,8 @@ export class PiRpcHarnessAdapter implements HarnessAdapter {
       }
 
       if (manifest.length > 0) {
-        const extensionBytes = await readFile(extensionPath);
-        const actualHash = createHash("sha256").update(extensionBytes).digest("hex");
+        const extensionSource = (await readFile(extensionPath, "utf8")).replace(/\\r\\n/g, "\\n");
+        const actualHash = createHash("sha256").update(extensionSource, "utf8").digest("hex");
         if (actualHash !== PLATFORM_TOOLS_EXTENSION_SHA256) {
           throw new Error("pi_rpc_platform_tools_extension_hash_mismatch");
         }
