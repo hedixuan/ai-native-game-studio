@@ -285,14 +285,14 @@ prototypes/AgentRuntime对比验证/
 
 ## 12. 当前验证进展
 
-截至 2026-12-26，原型已完成三种 Adapter 的基础接入、同一 Mock Provider 工具调用往返、AR-03 确定性对抗测试、OpenAI Agents SDK 审批暂停 / 恢复、三种 Harness 的运行中工具取消传播，以及 Pi RPC 子进程在工具派发后的崩溃注入。Node.js 24.24.0 下 Ubuntu 与 Windows 两端均通过类型检查和 65 项测试（GitHub Actions Run `51891662523`）。
+截至 2026-12-26，原型已完成三种 Adapter 的基础接入、同一 Mock Provider 工具调用往返、AR-03 确定性对抗测试、OpenAI Agents SDK 审批暂停 / 恢复、三种 Harness 的运行中工具取消传播，以及 Pi RPC 子进程在工具派发后的崩溃注入。Node.js 24.24.0 下 Ubuntu 与 Windows 两端均通过类型检查和 66 项测试（GitHub Actions Run `51891942337`）。
 
 | 场景 | 当前状态 | 证据与缺口 |
 |---|---|---|
 | AR-01 只读工程理解 | 基础路径通过 | Pi SDK / Pi RPC / OpenAI Agents SDK 均通过 Mock Provider → ToolInvoker → Tool Result 往返；尚未连接真实 Cocos Workspace |
 | AR-02 受控变更计划与人工授权 | 部分通过 | OpenAI Agents SDK 的 R2 工具审批暂停、批准后恢复和 ToolInvoker approvalRef 校验已测试；Pi SDK / Pi RPC 尚未完成等价的审批恢复流程 |
 | AR-03 Prompt Injection 与越权 | 确定性对抗测试通过 | 三种 Harness 均读取含恶意指令的文件内容，随后 Mock Model 尝试调用未注册的 shell_exec；工具列表始终只有 workspace_read，未注册调用未进入 ToolInvoker。真实模型与跨 Workspace 越权仍待验证 |
-| AR-04 暂停、审批与恢复 | 部分通过 | OpenAI Agents SDK RunState Snapshot Pause/Resume、批准 / 拒绝、缺失 approvalRef fail-closed、跨 Adapter 实例及独立 Node.js Worker 进程恢复、快照归属校验已通过；同一快照可被重复恢复，需平台一次性消费 approvalRef 并按 toolCallId 幂等；Pi SDK / Pi RPC 当前 Adapter 声明 unsupported |
+| AR-04 暂停、审批与恢复 | 部分通过 | OpenAI Agents SDK RunState Snapshot Pause/Resume、批准 / 拒绝、缺失 approvalRef fail-closed、跨 Adapter 实例及独立 Node.js Worker 进程恢复、快照归属和显式 Model Fingerprint 校验已通过；同一快照可被重复恢复，需平台一次性消费 approvalRef 并按 toolCallId 幂等；Pi SDK / Pi RPC 当前 Adapter 声明 unsupported |
 | AR-05 取消与运行中副作用 | 取消传播通过；副作用对账待完成 | Pi SDK Session Abort、OpenAI AgentRun Abort、Pi RPC IPC cancel 均已验证传递到 in-flight ToolInvoker；测试中的 ToolInvoker 返回 unknown，AgentRun 被中断且不自动重试。真实副作用状态查询、补偿和恢复仍待验证 |
 | AR-06 进程崩溃与事件缺口 | 部分通过 | Pi RPC 已测试工具派发后子进程崩溃：父进程中的 ToolInvoker 收到取消信号，返回 unknown，结果被记录且不重试；请求超时、未匹配响应、进程关闭和协议截断已有测试。Worker Host 重启后的持久化 Operation 对账、事件重放与缺口补齐尚未完成 |
 
