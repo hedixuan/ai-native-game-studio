@@ -48,16 +48,6 @@ import { join } from "node:path";
 
 const manifest = JSON.parse(process.env.PLATFORM_TOOL_MANIFEST || "[]");
 const argsPath = join(process.cwd(), "fake-cli-args.json");
-await writeFile(argsPath, JSON.stringify(process.argv.slice(2)));
-
-process.send({
-  type: "platform_tools_ready",
-  protocolVersion: 1,
-  toolNames: process.env.TEST_READY_MISMATCH === "1"
-    ? []
-    : manifest.map((entry) => entry.sdkName),
-});
-
 let buffer = Buffer.alloc(0);
 let promptCommand;
 process.on("message", (message) => {
@@ -123,6 +113,14 @@ process.stdin.on("data", (chunk) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
+await writeFile(argsPath, JSON.stringify(process.argv.slice(2)));
+process.send({
+  type: "platform_tools_ready",
+  protocolVersion: 1,
+  toolNames: process.env.TEST_READY_MISMATCH === "1"
+    ? []
+    : manifest.map((entry) => entry.sdkName),
+});
 `;
 
 async function withFixture(
@@ -132,7 +130,7 @@ async function withFixture(
   const root = await mkdtemp(join(tmpdir(), "pi-rpc-harness-adapter-"));
   const cwd = join(root, "workspace");
   const agentDir = join(root, "agent");
-  const cliPath = join(root, "fake-pi-cli.js");
+  const cliPath = join(root, "fake-pi-cli.mjs");
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
   await writeFile(cliPath, fakePiCli);
