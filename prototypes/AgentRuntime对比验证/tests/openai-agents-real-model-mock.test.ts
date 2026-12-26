@@ -85,6 +85,7 @@ test("OpenAI Agents SDK streams a Chat Completions tool call through platform To
     }]);
     assert.equal(server.requests.length, 2);
     assert.ok(server.requests.every((request) => request.path.endsWith("/chat/completions")));
+    assert.ok(server.requests.every((request) => request.body.stream === true));
 
     const firstTools = server.requests[0].body.tools as Array<{
       function?: { name?: string };
@@ -101,6 +102,7 @@ test("OpenAI Agents SDK streams a Chat Completions tool call through platform To
     ));
     assert.ok(emitted.some((event) => event.kind === "tool.proposed"));
     assert.ok(emitted.some((event) => event.kind === "tool.started"));
+    assert.ok(emitted.some((event) => event.kind === "model.delta"));
     assert.ok(emitted.some((event) =>
       event.kind === "tool.completed" &&
       event.source === "tool-runtime" &&
