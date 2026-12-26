@@ -9,7 +9,7 @@ import type {
   ResourceLoader,
   ToolDefinition as PiToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { Model } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import type {
   HarnessAdapter,
@@ -22,7 +22,7 @@ import type {
 } from "./contracts.ts";
 
 export interface PiSdkAdapterOptions {
-  model: Model;
+  model: Model<Api>;
   /** Host-controlled directory; never fall back to the user's global Pi directory. */
   agentDir: string;
   /** Resolve the local project workspace associated with a platform Workspace ID. */
@@ -297,7 +297,7 @@ export class PiSdkAdapter implements HarnessAdapter {
       }
 
       const output = session.getLastAssistantText();
-      emit("run.completed", "harness", { outputAvailable: output.length > 0 });
+      emit("run.completed", "harness", { outputAvailable: typeof output === "string" && output.length > 0 });
       return { status: "completed", output };
     } catch (error) {
       if (active.unknownToolFailure) {
