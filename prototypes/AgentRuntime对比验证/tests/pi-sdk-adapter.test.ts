@@ -97,7 +97,7 @@ test("empty Pi ResourceLoader exposes no project or user resources", () => {
 });
 
 test("routes Pi custom tool calls only through the platform ToolInvoker", async () => {
-  await withPiFixture(async ({ cwd, agentDir, model, faux }) => {
+  await withPiFixture(async ({ cwd, agentDir, model, modelRuntime, faux }) => {
     faux.setResponses([
       fauxAssistantMessage([
         fauxToolCall("workspace_read", { path: "project.json" }),
@@ -151,12 +151,13 @@ test("routes Pi custom tool calls only through the platform ToolInvoker", async 
 });
 
 test("does not silently grant built-in tools when the adapter starts", async () => {
-  await withPiFixture(async ({ cwd, agentDir, model, faux }) => {
+  await withPiFixture(async ({ cwd, agentDir, model, modelRuntime, faux }) => {
     faux.setResponses([
       fauxAssistantMessage([fauxText("No tools needed.")]),
     ]);
     const adapter = new PiSdkAdapter({
       model,
+      modelRuntime,
       agentDir,
       resolveWorkspacePath: () => cwd,
       thinkingLevel: "off",
@@ -177,7 +178,7 @@ test("does not silently grant built-in tools when the adapter starts", async () 
 });
 
 test("aborts the Pi session when the platform ToolInvoker throws ambiguously", async () => {
-  await withPiFixture(async ({ cwd, agentDir, model, faux }) => {
+  await withPiFixture(async ({ cwd, agentDir, model, modelRuntime, faux }) => {
     faux.setResponses([
       fauxAssistantMessage([
         fauxToolCall("workspace_read", { path: "project.json" }),
@@ -187,6 +188,7 @@ test("aborts the Pi session when the platform ToolInvoker throws ambiguously", a
     let calls = 0;
     const adapter = new PiSdkAdapter({
       model,
+      modelRuntime,
       agentDir,
       resolveWorkspacePath: () => cwd,
       thinkingLevel: "off",
