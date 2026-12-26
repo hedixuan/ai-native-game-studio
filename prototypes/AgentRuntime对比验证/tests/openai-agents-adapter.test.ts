@@ -205,12 +205,12 @@ test("aborts the active model request when the platform cancels the run", async 
 
   await started;
   await adapter.cancel(context.agentRunId, "operator_cancelled");
-  const result = await Promise.race([
-    running,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("cancellation_test_timeout")), 2_000),
-    ),
-  ]);
+  let timeout!: NodeJS.Timeout;
+  const timeoutGuard = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error("cancellation_test_timeout")), 2_000);
+  });
+  const result = await Promise.race([running, timeoutGuard]);
+  clearTimeout(timeout);
 
   assert.equal(result.status, "interrupted");
   assert.match(result.error ?? "", /operator_cancelled/);
