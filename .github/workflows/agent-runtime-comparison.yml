@@ -12,8 +12,12 @@ permissions:
   contents: read
 
 jobs:
-  openai-agents-adapter:
-    runs-on: ubuntu-latest
+  agent-runtime-comparison:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: prototypes/AgentRuntime对比验证
