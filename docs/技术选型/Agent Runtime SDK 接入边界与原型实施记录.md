@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：0.9.0
+> 版本：1.0.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -99,7 +99,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | Pi SDK 1.11.0 API 与 ResourceLoader | 锁定版本类型检查通过；Empty ResourceLoader 已实现并验证 |
 | Pi SDK Adapter | Faux Provider + 本地 Mock Server HTTP Streaming 工具往返通过；ToolInvoker 收到 SDK AbortSignal |
 | Pi RPC Harness Adapter / ToolInvoker IPC Bridge | 真实 CLI 1.11.0 在 Ubuntu / Windows 启动、Extension 加载与 IPC 握手通过；Mock Server 驱动真实 CLI 完成工具往返；IPC cancel 映射到 ToolInvoker AbortSignal |
-| OpenAI Agents SDK Adapter | ScriptedModel + Chat Completions Mock Server 通过；支持 Streaming 与 ToolInvoker AgentRun AbortSignal |
+| OpenAI Agents SDK Adapter | ScriptedModel + Chat Completions Mock Server 通过；支持 Streaming、RunState Snapshot Pause/Resume、R2-R4 Approval Gate 与 ToolInvoker AbortSignal |
 | 确定性模型测试 | ScriptedModel / Faux Provider / 本地 Mock Server 均已执行并通过 |
 | 真实外部模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
@@ -121,20 +121,16 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 ## 9. 当前 OpenAI Adapter 实现范围
 
-原型文件：
-- `prototypes/AgentRuntime对比验证/src/openai-agents-adapter.ts`
-- `prototypes/AgentRuntime对比验证/tests/openai-agents-adapter.test.ts`
-- `prototypes/AgentRuntime对比验证/tests/openai-agents-real-model-mock.test.ts`
+- 使用 Function Tool 将平台 JSON Schema 注册为模型可调用工具；执行回调只调用 ToolInvoker。
+- R2 / R3 / R4 工具设置 SDK `needsApproval`，模型提出工具调用后先暂停，不会直接执行。
+- 暂停时读取 `RunState`，生成服务端快照；快照绑定 AgentRun / TaskRun / Project / Workspace、Harness 版本、Agent Definition Hash、创建时间和待审批工具调用摘要。
+- 恢复时校验快照归属、有效期、Agent Definition Hash 与待审批调用集合；审批决策必须逐个匹配 toolCallId。
+- 通过审批时必须携带平台生成的 approvalRef；恢复后 ToolInvoker 再次独立校验 approvalRef、planHash 和 workspaceRevision。拒绝时由 RunState.reject 将拒绝结果交还模型。
+- SDK `needsApproval` 只是暂停机制，不是授权事实；平台 Approval 服务与 Tool Runtime 才是权威。
+- Snapshot 是不透明的服务端状态，不得暴露给浏览器或接受客户端回传的任意状态字符串。Adapter 不承担 Snapshot 持久化、用户身份认证、审批人权限校验或防重放。
+- 通过 ScriptedModel 与 Chat Completions Mock Server 验证批准、拒绝、缺失 approvalRef fail-closed 三条路径。
 
-已实现：
-- 只注册 HarnessRunRequest 显式提供的 Function Tools；将平台工具名转换为 SDK 允许的函数名，并拒绝转换冲突。
-- 将 Draft JSON Schema 元数据与模型可见 Schema 分开；SDK 工具执行回调只调用平台 ToolInvoker。
-- ToolInvoker 返回 rejected / failed / unknown 时将结构化结果交回模型；ToolInvoker 本身抛异常时，将副作用视为 unknown 并中止 AgentRun，避免 Harness 主动让模型继续重试。
-- 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
-- 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
-- 使用 `OpenAIProvider({ baseURL, apiKey, useResponses: false })` 连接本地 Mock Server，验证 Chat Completions Streaming → Function Tool → ToolInvoker → Tool Result → Final Response 的完整往返。Adapter 通过 `Runner.run(..., { stream: true })` 和 `toTextStream()` 归一化输出增量，等待 `stream.completed` 后才返回最终结果。
-
-明确限制：当前 Adapter 已支持 streaming，但不支持 pause/resume、Session 持久化或进程隔离；取消仅为 best-effort。ToolInvoker 收到的 AbortSignal 是协作式取消请求，不代表副作用已回滚；生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 48 项通过（Run `51878751800`，Commit `67e73d367450a4eeb8670aab03a51505eff18353`）。三种候选均已通过同一套本地 Mock Server 完成工具调用往返。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
+Pi SDK / Pi RPC 暂时没有在本原型中实现等价的可持久化 RunState Snapshot Pause/Resume；后续需判断是否由平台层通用 Approval Gate + Harness 特定恢复机制补齐，不能把保持进程和等待 Promise 误认为可恢复快照。
 
 ## 10. 官方资料
 
