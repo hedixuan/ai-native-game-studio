@@ -129,4 +129,11 @@ export default function registerPlatformTools(pi) {
       },
     });
   }
+
+  process.send(
+    { type: "platform_tools_ready", protocolVersion: 1, toolNames: [...seen] },
+    (error) => {
+      if (error) throw error;
+    },
+  );
 }
