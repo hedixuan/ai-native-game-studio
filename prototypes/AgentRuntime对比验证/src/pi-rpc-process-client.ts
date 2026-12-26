@@ -31,14 +31,6 @@ export interface PiRpcPromptResult {
   events: Record<string, unknown>[];
 }
 
-export type PiRpcIpcValue =
-  | null
-  | boolean
-  | number
-  | string
-  | PiRpcIpcValue[]
-  | { [key: string]: PiRpcIpcValue };
-
 export class PiRpcProcessClient {
   readonly #options: PiRpcProcessClientOptions;
   readonly #decoder: PiRpcJsonlDecoder;
@@ -99,7 +91,7 @@ export class PiRpcProcessClient {
     return () => this.#ipcListeners.delete(listener);
   }
 
-  sendIpc(message: PiRpcIpcValue): Promise<void> {
+  sendIpc(message: Record<string, unknown>): Promise<void> {
     const child = this.#child;
     if (!this.#options.modulePath || !child?.connected || typeof child.send !== "function") {
       return Promise.reject(new Error("pi_rpc_ipc_channel_unavailable"));
