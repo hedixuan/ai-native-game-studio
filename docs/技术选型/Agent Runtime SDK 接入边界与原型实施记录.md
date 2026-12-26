@@ -34,14 +34,14 @@ Harness 必须获得每个工具的：
 - `cwd` 不只是工具路径，它还影响项目资源发现、上下文文件和会话分组。
 - `customTools` / `defineTool()` 支持注入自定义工具；工具参数使用 JSON Schema，TypeBox 可用于构造 Schema。
 
-**安全约束与待验证项：**
-1. 必须关闭 Pi 内建工具，并且只允许显式声明的平台代理工具。不得使用默认工具集合。
-2. 默认 ResourceLoader 会执行资源发现；项目级或用户级 Extension 可能运行任意宿主代码。不能把“禁用内建工具”误认为“禁用扩展执行”。
-3. 正式实现前必须证明 ResourceLoader 能被完全替换为空资源加载器，或通过隔离配置确保不加载任何外部 Extension / Skill / Prompt / Package。仅设置 `cwd`、`SessionManager.inMemory()` 或工具 allowlist 不构成安全隔离。
-4. SDK 在同一 Node 进程内运行，进程内 SDK 本身不提供 OS 级 Sandbox。即使资源加载被完全控制，也必须把它放在受控 Worker / Sandbox 边界内。
-5. 需验证 SDK 1.11.0 的实际 TypeScript 声明与当前文档一致，再实现类型适配；不得只根据 latest 文档推断锁定版本 API。
+**安全约束与验证结论：**
+1. 关闭 Pi 内建工具，只注册显式声明的平台代理工具；创建 Session 后核对活动工具集合与平台 allowlist 完全一致。
+2. 已实现并测试 `EmptyPiResourceLoader`，不读取项目或用户目录中的 Extension / Skill / Prompt / Theme / Context File；`reload` / `extendResources` 均为空操作。
+3. 仅设置 `cwd`、`SessionManager.inMemory()` 或工具 allowlist 不构成安全隔离；必须同时控制 ResourceLoader、SettingsManager、SessionManager 和 ModelRuntime 来源。
+4. SDK 在同一 Node 进程内运行，不提供 OS 级 Sandbox。生产环境仍需由 Worker / Sandbox 边界承载。
+5. 已针对锁定的 1.11.0 依赖完成 TypeScript 编译和 Faux / Mock Provider 测试；真实外部 Provider 仍待验证。
 
-当前判断：Pi SDK 可作为候选，但 ResourceLoader 的完全控制与运行进程隔离是接入前置门槛。未证明前不实现会访问真实工程的 Adapter。
+当前判断：Pi SDK 进程内 Adapter 已完成机制与 Mock HTTP 往返验证，仍是候选；进程内执行与取消语义限制使它不能替代独立 Sandbox。
 
 ## 4. Pi RPC 接入边界
 
@@ -81,14 +81,14 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 当前判断：OpenAI SDK 的 Function Tool 与 raw JSON Schema 适合接入统一工具契约；RunState 是可用的 Harness Snapshot，但不能替代平台运行状态和审批系统。
 
-## 6. 首轮实现顺序
+## 6. 首轮实现顺序与当前完成情况
 
-1. 完成工具契约 Schema 化，并验证现有 Fake Harness 不受影响。
-2. 实现与 SDK 无关的事件归一化、错误映射和 JSON Schema Fixture。
-3. 实现 Pi RPC JSONL Framing 与 Response Router，并补充纯协议测试；完整子进程客户端仍未实现，不启动真实 Pi 进程。
-4. 实现 OpenAI Agents SDK Adapter 的只读工具路径，并使用 SDK ScriptedModel 验证工具调用与取消。
-5. 研究并验证 Pi SDK 1.11.0 的 ResourceLoader 完全控制，再决定是否实现 Pi SDK Adapter。
-6. 最后接入真实模型 E2E；真实模型测试不得替代 Harness 机制测试。
+1. 统一工具契约 Schema 化、Fake Tool Runtime 与基础 Harness 测试：已完成。
+2. Pi RPC JSONL Framing、Response Router、子进程客户端与 IPC ToolInvoker Bridge：已完成。
+3. Pi SDK 进程内 Adapter、Empty ResourceLoader 与平台 ModelRuntime 接入：已完成。
+4. OpenAI Agents SDK Function Tool Adapter、ScriptedModel 测试与流式输出：已完成。
+5. 三种候选通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返：已完成。
+6. 下一步转向 AR-01～AR-06 的真实外部模型、故障恢复与副作用对账；Mock Server 机制测试不能替代真实模型验证。
 
 ## 7. 当前验证状态
 
@@ -96,12 +96,12 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 |---|---|
 | 统一工具输入 Schema 契约 | 已落盘；Node 24 CI 类型检查通过 |
 | Fake Tool Runtime / Fake Harness | Node 24 CI 测试通过 |
-| Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
-| Pi SDK Adapter | 第一版已实现 EmptyResourceLoader、平台 ModelRuntime 注入、工具 allowlist 校验与 ToolInvoker 桥接；Scripted Faux Provider 测试通过 |
-| Pi RPC Harness Adapter / ToolInvoker IPC Bridge | 假 CLI 完整桥接测试通过；真实 Pi CLI 1.11.0 启动、扩展加载与 IPC 握手在 Ubuntu / Windows 通过；真实模型 E2E 未验证 |
-| OpenAI Agents SDK Adapter | 第一版工具桥接；Node 24 CI 类型检查与 ScriptedModel 测试通过 |
-| 确定性模型测试 | SDK ScriptedModel 已执行并通过 |
-| 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
+| Pi SDK 1.11.0 API 与 ResourceLoader | 锁定版本类型检查通过；Empty ResourceLoader 已实现并验证 |
+| Pi SDK Adapter | Faux Provider + 本地 Mock Server HTTP Streaming 工具往返通过；ToolInvoker 收到 SDK AbortSignal |
+| Pi RPC Harness Adapter / ToolInvoker IPC Bridge | 真实 CLI 1.11.0 在 Ubuntu / Windows 启动、Extension 加载与 IPC 握手通过；Mock Server 驱动真实 CLI 完成工具往返；IPC cancel 映射到 ToolInvoker AbortSignal |
+| OpenAI Agents SDK Adapter | ScriptedModel + Chat Completions Mock Server 通过；支持 Streaming 与 ToolInvoker AgentRun AbortSignal |
+| 确定性模型测试 | ScriptedModel / Faux Provider / 本地 Mock Server 均已执行并通过 |
+| 真实外部模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
 ## 8. 当前 Pi SDK Adapter 实现范围
 
@@ -113,9 +113,9 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - `EmptyPiResourceLoader` 不读取项目或用户目录中的 Extension、Skill、Prompt、Theme、Context File；资源 reload / extend 均为空操作。
 - `SettingsManager.inMemory()` 与 `SessionManager.inMemory()`，并要求注入平台管理的 `ModelRuntime` 与模型；不回退到用户全局 Pi Agent 配置。
 - `noTools: "builtin"` + 显式 `customTools`；创建 Session 后核对活动工具集合必须与平台 allowlist 完全一致。
-- 自定义工具使用 TypeBox `Type.Unsafe` 承载平台 JSON Schema；执行回调只调用 ToolInvoker。
+- 自定义工具使用 TypeBox `Type.Unsafe` 承载平台 JSON Schema；执行回调只调用 ToolInvoker，并将 Pi Tool AbortSignal 传递给 ToolInvoker。
 - 订阅 AgentSession 事件，映射文本增量、工具调用与运行生命周期；ToolInvoker 抛异常时中止 AgentRun 并按 unknown 副作用处理。
-- Faux Provider 驱动确定性测试，不连接真实模型或项目。
+- Faux Provider 测试与本地 OpenAI-compatible Mock Server HTTP Streaming 工具往返均通过。
 
 明确限制：当前 Adapter 不支持 pause/resume、Session 持久化或进程隔离；取消仅为 best-effort。ToolInvoker 返回 unknown 后，模型仍可能自行提出重复工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 对账。SDK 本身仍运行在宿主 Node 进程内，不能替代 OS Sandbox。
 
@@ -134,7 +134,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 - 使用 `OpenAIProvider({ baseURL, apiKey, useResponses: false })` 连接本地 Mock Server，验证 Chat Completions Streaming → Function Tool → ToolInvoker → Tool Result → Final Response 的完整往返。Adapter 通过 `Runner.run(..., { stream: true })` 和 `toTextStream()` 归一化输出增量，等待 `stream.completed` 后才返回最终结果。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 48 项通过（Run `51878751800`，Commit `67e73d367450a4eeb8670aab03a51505eff18353`）。Pi SDK 1.11.0、真实 Pi CLI 1.11.0 与 OpenAI Agents SDK TS 0.25.0 均已通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返；Pi 两种接入方式走 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
+明确限制：当前 Adapter 已支持 streaming，但不支持 pause/resume、Session 持久化或进程隔离；取消仅为 best-effort。ToolInvoker 收到的 AbortSignal 是协作式取消请求，不代表副作用已回滚；生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 48 项通过（Run `51878751800`，Commit `67e73d367450a4eeb8670aab03a51505eff18353`）。三种候选均已通过同一套本地 Mock Server 完成工具调用往返。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
 
 ## 10. 官方资料
 
