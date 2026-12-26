@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：0.8.0
+> 版本：0.9.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -15,7 +15,7 @@
 Harness 必须获得每个工具的：
 - 名称、描述和 JSON Schema Draft 2020-12 输入 Schema；
 - 平台侧解析 / 校验函数；
-- 唯一执行入口 `ToolInvoker.invoke(context, toolName, input)`。
+- 唯一执行入口 `ToolInvoker.invoke(context, toolName, input, signal?)`。signal 是协作式取消请求，不代表副作用已回滚；无法确认结果时仍必须返回 `unknown`。
 
 `inputSchema` 只负责向模型描述工具参数，不能替代平台执行前的 `parseInput` 和 Tool Runtime 授权。Harness 的工具执行回调只能调用 ToolInvoker，不得直接执行文件、Shell、Git、网络或数据库操作。
 
@@ -134,7 +134,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 - 使用 `OpenAIProvider({ baseURL, apiKey, useResponses: false })` 连接本地 Mock Server，验证 Chat Completions Streaming → Function Tool → ToolInvoker → Tool Result → Final Response 的完整往返。Adapter 通过 `Runner.run(..., { stream: true })` 和 `toTextStream()` 归一化输出增量，等待 `stream.completed` 后才返回最终结果。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 46 项通过（Run `51878421907`，Commit `19c18841ea763b49389df39c2f484c9368b2ac28`）。Pi SDK 1.11.0、真实 Pi CLI 1.11.0 与 OpenAI Agents SDK TS 0.25.0 均已通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返；Pi 两种接入方式走 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 48 项通过（Run `51878751800`，Commit `67e73d367450a4eeb8670aab03a51505eff18353`）。Pi SDK 1.11.0、真实 Pi CLI 1.11.0 与 OpenAI Agents SDK TS 0.25.0 均已通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返；Pi 两种接入方式走 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
 
 ## 10. 官方资料
 
