@@ -1,8 +1,8 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：0.1.0
-> 更新日期：2026-12-25
+> 版本：0.2.0
+> 更新日期：2026-12-26
 
 ## 1. 目标
 
@@ -65,7 +65,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 可用接入模式：
 - 使用 `Agent` 声明 Agent；
-- 使用 `tool()` 声明 Function Tool，`parameters` 可接收 raw JSON Schema；SDK 只解析 JSON，不做本地 Schema 校验，因此平台 Tool Runtime 必须再次校验；
+- 使用 `tool()` 声明 Function Tool，`parameters` 可接收 raw JSON Schema；SDK 只解析 JSON，不做本地 Schema 校验，因此平台 Tool Runtime 必须再次校验。启用 `strict: true` 时，Schema 必须满足 strict 子集约束（对象字段全部 required、`additionalProperties: false`）；适配层应显式拒绝不兼容 Schema，不能静默改写业务语义；
 - 每个 `execute` 回调只将参数交给平台 ToolInvoker；
 - 使用 `Runner` 执行；SDK `ScriptedModel` 可直接作为 Agent 的 `model` 注入，提供确定性模型回合，不需要自建 ModelProvider；
 - `Runner.run` 支持 AbortSignal；取消可中断模型请求，但不能据此推断正在执行的外部副作用一定已停止。
@@ -116,7 +116,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。当前测试文件尚未执行，以上是代码实现范围而非通过的验证结果。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。当前测试文件仍在 GitHub Actions Node 24 环境验证中；在检查与测试全部通过前，以上是代码实现范围而非通过的验证结果。
 
 ## 9. 官方资料
 
