@@ -1,0 +1,176 @@
+import type {
+  HarnessRunRequest,
+  ToolOutcome,
+} from "./contracts.ts";
+import type { PiRpcIpcValue, PiRpcProcessClient } from "./pi-rpc-process-client.ts";
+
+export interface PiRpcToolBridgeOptions {
+  client: PiRpcProcessClient;
+  request: HarnessRunRequest;
+  onOutcome?: (toolCallId: string, toolName: string, outcome: ToolOutcome) => void;
+  onToolCancel?: (toolCallId: string, toolName: string) => void;
+  onFatal?: (error: Error) => void;
+  maxMessageBytes?: number;
+  maxConcurrentCalls?: number;
+}
+
+interface PlatformToolCallMessage {
+  type: "platform_tool_call";
+  id: string;
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toIpcJson(value: unknown): PiRpcIpcValue {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new Error("platform_tool_outcome_not_json_serializable");
+  return JSON.parse(serialized) as PiRpcIpcValue;
+}
+
+export class PiRpcToolBridge {
+  readonly #options: PiRpcToolBridgeOptions;
+  readonly #tools = new Map<string, HarnessRunRequest["tools"][number]>();
+  readonly #activeIds = new Set<string>();
+  readonly #inFlight = new Set<Promise<void>>();
+  #unsubscribe: (() => void) | undefined;
+  #disposed = false;
+  #failed = false;
+
+  constructor(options: PiRpcToolBridgeOptions) {
+    this.#options = options;
+    for (const tool of options.request.tools) {
+      if (this.#tools.has(tool.name)) throw new Error(`duplicate_platform_tool:${tool.name}`);
+      this.#tools.set(tool.name, tool);
+    }
+  }
+
+  start(): void {
+    if (this.#disposed) throw new Error("pi_rpc_tool_bridge_disposed");
+    if (this.#unsubscribe) throw new Error("pi_rpc_tool_bridge_already_started");
+    this.#unsubscribe = this.#options.client.subscribeIpc((message) => {
+      let task!: Promise<void>;
+      task = this.#handleMessage(message).finally(() => this.#inFlight.delete(task));
+      this.#inFlight.add(task);
+    });
+  }
+
+  async waitForIdle(timeoutMs = 30_000): Promise<void> {
+    if (this.#inFlight.size === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled([...this.#inFlight]).then(() => undefined),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("pi_rpc_tool_bridge_idle_timeout")), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async dispose(waitTimeoutMs = 5_000): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+    await this.waitForIdle(waitTimeoutMs);
+  }
+
+  async #handleMessage(message: unknown): Promise<void> {
+    if (this.#disposed || this.#failed || !isRecord(message)) return;
+
+    if (message.type === "platform_tool_cancel") {
+      if (
+        typeof message.toolCallId === "string" &&
+        typeof message.toolName === "string"
+      ) {
+        this.#options.onToolCancel?.(message.toolCallId, message.toolName);
+      }
+      return;
+    }
+    if (message.type !== "platform_tool_call") return;
+
+    if (
+      typeof message.id !== "string" ||
+      typeof message.toolCallId !== "string" ||
+      typeof message.toolName !== "string"
+    ) {
+      this.#fail(new Error("pi_rpc_tool_call_message_invalid"));
+      return;
+    }
+
+    const call = message as unknown as PlatformToolCallMessage;
+    const maxBytes = this.#options.maxMessageBytes ?? 1_048_576;
+    let messageBytes: number;
+    try {
+      messageBytes = Buffer.byteLength(JSON.stringify(message), "utf8");
+    } catch {
+      this.#fail(new Error("pi_rpc_tool_call_message_not_json_serializable"));
+      return;
+    }
+    if (messageBytes > maxBytes) {
+      await this.#sendError(call.id, "platform_tool_call_message_too_large");
+      this.#fail(new Error("pi_rpc_tool_call_message_too_large"));
+      return;
+    }
+    if (this.#activeIds.has(call.id)) {
+      await this.#sendError(call.id, "platform_tool_call_id_reused");
+      this.#fail(new Error("pi_rpc_tool_call_id_reused"));
+      return;
+    }
+
+    const definition = this.#tools.get(call.toolName);
+    if (!definition) {
+      await this.#sendError(call.id, "platform_tool_not_allowlisted");
+      this.#fail(new Error(`pi_rpc_tool_not_allowlisted:${call.toolName}`));
+      return;
+    }
+    if (this.#activeIds.size >= (this.#options.maxConcurrentCalls ?? 8)) {
+      await this.#sendError(call.id, "platform_tool_concurrency_limit");
+      this.#fail(new Error("pi_rpc_tool_concurrency_limit"));
+      return;
+    }
+
+    this.#activeIds.add(call.id);
+    try {
+      const outcome = await this.#options.request.toolInvoker.invoke(
+        this.#options.request.context,
+        definition.name,
+        call.input,
+      );
+      this.#options.onOutcome?.(call.toolCallId, definition.name, outcome);
+      await this.#options.client.sendIpc({
+        type: "platform_tool_result",
+        id: call.id,
+        outcome: toIpcJson(outcome),
+      });
+    } catch (error) {
+      await this.#sendError(call.id, "tool_runtime_invocation_outcome_unknown");
+      this.#fail(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      this.#activeIds.delete(call.id);
+    }
+  }
+
+  async #sendError(id: string, reason: string): Promise<void> {
+    await this.#options.client.sendIpc({
+      type: "platform_tool_error",
+      id,
+      reason,
+    }).catch((error) => {
+      this.#fail(error instanceof Error ? error : new Error(String(error)));
+    });
+  }
+
+  #fail(error: Error): void {
+    if (this.#failed) return;
+    this.#failed = true;
+    this.#options.onFatal?.(error);
+  }
+}
