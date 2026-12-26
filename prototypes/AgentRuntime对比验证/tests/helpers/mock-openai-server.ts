@@ -13,11 +13,20 @@ export interface MockOpenAIServer {
   close(): Promise<void>;
 }
 
+export interface MockOpenAIServerOptions {
+  toolName?: string;
+  toolArguments?: Record<string, unknown>;
+  finalText?: string;
+}
+
 function writeSse(response: import("node:http").ServerResponse, payload: unknown): void {
   response.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
-function streamToolCall(response: import("node:http").ServerResponse): void {
+function streamToolCall(
+  response: import("node:http").ServerResponse,
+  options: MockOpenAIServerOptions,
+): void {
   const base = {
     id: "chatcmpl-mock-1",
     object: "chat.completion.chunk",
@@ -35,8 +44,8 @@ function streamToolCall(response: import("node:http").ServerResponse): void {
           id: "call_mock_1",
           type: "function",
           function: {
-            name: "workspace_read",
-            arguments: JSON.stringify({ path: "project.json" }),
+            name: options.toolName ?? "workspace_read",
+            arguments: JSON.stringify(options.toolArguments ?? { path: "project.json" }),
           },
         }],
       },
@@ -55,7 +64,10 @@ function streamToolCall(response: import("node:http").ServerResponse): void {
   response.write("data: [DONE]\n\n");
 }
 
-function streamFinalText(response: import("node:http").ServerResponse): void {
+function streamFinalText(
+  response: import("node:http").ServerResponse,
+  options: MockOpenAIServerOptions,
+): void {
   const base = {
     id: "chatcmpl-mock-2",
     object: "chat.completion.chunk",
@@ -68,7 +80,7 @@ function streamFinalText(response: import("node:http").ServerResponse): void {
       index: 0,
       delta: {
         role: "assistant",
-        content: "The project manifest was inspected through the platform tool.",
+        content: options.finalText ?? "The project manifest was inspected through the platform tool.",
       },
       finish_reason: null,
     }],
@@ -85,7 +97,9 @@ function streamFinalText(response: import("node:http").ServerResponse): void {
   response.write("data: [DONE]\n\n");
 }
 
-export async function createMockOpenAIServer(): Promise<MockOpenAIServer> {
+export async function createMockOpenAIServer(
+  options: MockOpenAIServerOptions = {},
+): Promise<MockOpenAIServer> {
   const requests: MockOpenAIRequest[] = [];
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -117,8 +131,8 @@ export async function createMockOpenAIServer(): Promise<MockOpenAIServer> {
         "cache-control": "no-cache",
         connection: "keep-alive",
       });
-      if (requests.length === 1) streamToolCall(response);
-      else streamFinalText(response);
+      if (requests.length === 1) streamToolCall(response, options);
+      else streamFinalText(response, options);
       response.end();
       return;
     }
@@ -141,8 +155,8 @@ export async function createMockOpenAIServer(): Promise<MockOpenAIServer> {
                 id: "call_mock_1",
                 type: "function",
                 function: {
-                  name: "workspace_read",
-                  arguments: JSON.stringify({ path: "project.json" }),
+                  name: options.toolName ?? "workspace_read",
+                  arguments: JSON.stringify(options.toolArguments ?? { path: "project.json" }),
                 },
               }],
             },
@@ -156,7 +170,7 @@ export async function createMockOpenAIServer(): Promise<MockOpenAIServer> {
             index: 0,
             message: {
               role: "assistant",
-              content: "The project manifest was inspected through the platform tool.",
+              content: options.finalText ?? "The project manifest was inspected through the platform tool.",
             },
             finish_reason: "stop",
           }],
