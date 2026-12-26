@@ -161,3 +161,21 @@ export interface WorkflowRuntimeAdapter {
   cancel(workflowRunId: string, reason: string): Promise<void>;
   dispose(): Promise<void>;
 }
+
+
+export interface TemporalParallelWorkflowInput {
+  workflowRunId: string;
+  operations: Array<{
+    identity: OperationIdentity;
+    payload: Record<string, unknown>;
+  }>;
+}
+
+export interface TemporalCancellableWorkflowInput {
+  identity: OperationIdentity;
+  payload: Record<string, unknown>;
+}
+
+export interface TemporalVersionedWorkflowInput {
+  definitionVersion: number;
+}
