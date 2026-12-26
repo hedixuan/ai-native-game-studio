@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 46 项测试全部通过（GitHub Actions Run `51878421907`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 48 项测试全部通过（GitHub Actions Run `51878751800`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量；三种候选均将 AbortSignal 传递给 ToolInvoker。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
