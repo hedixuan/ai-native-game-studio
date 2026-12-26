@@ -16,7 +16,15 @@ export interface MockOpenAIServer {
 export interface MockOpenAIServerOptions {
   toolName?: string;
   toolArguments?: Record<string, unknown>;
+  toolCalls?: Array<{ name: string; arguments: Record<string, unknown> }>;
   finalText?: string;
+}
+
+function getToolCalls(options: MockOpenAIServerOptions) {
+  return options.toolCalls ?? [{
+    name: options.toolName ?? "workspace_read",
+    arguments: options.toolArguments ?? { path: "project.json" },
+  }];
 }
 
 function writeSse(response: import("node:http").ServerResponse, payload: unknown): void {
@@ -26,9 +34,12 @@ function writeSse(response: import("node:http").ServerResponse, payload: unknown
 function streamToolCall(
   response: import("node:http").ServerResponse,
   options: MockOpenAIServerOptions,
+  callIndex: number,
 ): void {
+  const call = getToolCalls(options)[callIndex];
+  if (!call) throw new Error("mock_tool_call_index_out_of_range");
   const base = {
-    id: "chatcmpl-mock-1",
+    id: `chatcmpl-mock-${callIndex + 1}`,
     object: "chat.completion.chunk",
     created: 1_800_000_000,
     model: "mock-model",
@@ -41,11 +52,11 @@ function streamToolCall(
         role: "assistant",
         tool_calls: [{
           index: 0,
-          id: "call_mock_1",
+          id: `call_mock_${callIndex + 1}`,
           type: "function",
           function: {
-            name: options.toolName ?? "workspace_read",
-            arguments: JSON.stringify(options.toolArguments ?? { path: "project.json" }),
+            name: call.name,
+            arguments: JSON.stringify(call.arguments),
           },
         }],
       },
@@ -131,20 +142,27 @@ export async function createMockOpenAIServer(
         "cache-control": "no-cache",
         connection: "keep-alive",
       });
-      if (requests.length === 1) streamToolCall(response, options);
-      else streamFinalText(response, options);
+      const callIndex = requests.length - 1;
+      if (callIndex < getToolCalls(options).length) {
+        streamToolCall(response, options, callIndex);
+      } else {
+        streamFinalText(response, options);
+      }
       response.end();
       return;
     }
 
     response.writeHead(200, { "content-type": "application/json" });
+    const callIndex = requests.length - 1;
+    const toolCalls = getToolCalls(options);
     const base = {
-      id: requests.length === 1 ? "chatcmpl-mock-1" : "chatcmpl-mock-2",
+      id: `chatcmpl-mock-${callIndex + 1}`,
       object: "chat.completion",
-      created: requests.length === 1 ? 1_800_000_000 : 1_800_000_001,
+      created: 1_800_000_000 + callIndex,
       model: "mock-model",
     };
-    const completion = requests.length === 1
+    const call = toolCalls[callIndex];
+    const completion = call
       ? {
           ...base,
           choices: [{
@@ -152,11 +170,11 @@ export async function createMockOpenAIServer(
             message: {
               role: "assistant",
               tool_calls: [{
-                id: "call_mock_1",
+                id: `call_mock_${callIndex + 1}`,
                 type: "function",
                 function: {
-                  name: options.toolName ?? "workspace_read",
-                  arguments: JSON.stringify(options.toolArguments ?? { path: "project.json" }),
+                  name: call.name,
+                  arguments: JSON.stringify(call.arguments),
                 },
               }],
             },
