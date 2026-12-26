@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC JSONL 协议模块，以及 OpenAI Agents SDK Adapter 的第一版工具桥接与 ScriptedModel 测试。Pi SDK Adapter 和 Pi RPC 子进程客户端尚未实现；当前代码尚未在 Node 24 环境执行类型检查或测试。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema、Pi RPC JSONL 协议模块，以及 OpenAI Agents SDK Adapter 的第一版工具桥接与 ScriptedModel 测试。Pi SDK Adapter 和 Pi RPC 子进程客户端尚未实现。Node.js 24.24.0 下类型检查通过，27 项测试全部通过（GitHub Actions Run `51874631247`）。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
