@@ -40,6 +40,7 @@ export class PiRpcToolBridge {
   readonly #options: PiRpcToolBridgeOptions;
   readonly #tools = new Map<string, HarnessRunRequest["tools"][number]>();
   readonly #activeIds = new Set<string>();
+  readonly #controllers = new Map<string, AbortController>();
   readonly #inFlight = new Set<Promise<void>>();
   #unsubscribe: (() => void) | undefined;
   #disposed = false;
@@ -83,6 +84,9 @@ export class PiRpcToolBridge {
     this.#disposed = true;
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
+    for (const controller of this.#controllers.values()) {
+      controller.abort("pi_rpc_tool_bridge_disposed");
+    }
     await this.waitForIdle(waitTimeoutMs);
   }
 
@@ -91,9 +95,11 @@ export class PiRpcToolBridge {
 
     if (message.type === "platform_tool_cancel") {
       if (
+        typeof message.id === "string" &&
         typeof message.toolCallId === "string" &&
         typeof message.toolName === "string"
       ) {
+        this.#controllers.get(message.id)?.abort("pi_rpc_tool_call_cancelled");
         this.#options.onToolCancel?.(message.toolCallId, message.toolName);
       }
       return;
@@ -144,6 +150,8 @@ export class PiRpcToolBridge {
     }
 
     this.#activeIds.add(call.id);
+    const controller = new AbortController();
+    this.#controllers.set(call.id, controller);
     try {
       try {
         this.#options.onToolCall?.(call.toolCallId, definition.name);
@@ -156,6 +164,7 @@ export class PiRpcToolBridge {
           this.#options.request.context,
           definition.name,
           call.input,
+          controller.signal,
         );
       } catch (error) {
         const normalizedError = error instanceof Error ? error : new Error(String(error));
@@ -185,6 +194,7 @@ export class PiRpcToolBridge {
       // Stop the AgentRun so it cannot retry based on a missing result.
       this.#fail(error instanceof Error ? error : new Error(String(error)));
     } finally {
+      this.#controllers.delete(call.id);
       this.#activeIds.delete(call.id);
     }
   }
