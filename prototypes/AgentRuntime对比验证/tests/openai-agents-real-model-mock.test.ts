@@ -49,7 +49,7 @@ test("OpenAI Agents SDK streams a Chat Completions tool call through platform To
     useResponses: false,
   });
   const model = await provider.getModel("mock-model");
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "mock-provider:mock-model" });
 
   const invocations: Array<{ toolName: string; input: unknown }> = [];
   const outcome: ToolOutcome = {
