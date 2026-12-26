@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ScriptedModel, assistantMessage, functionCall } from "@openai/agents/testing";
+import { ScriptedModel, assistantMessage, functionCall, modelResponder } from "@openai/agents/testing";
 import { OpenAIAgentsAdapter } from "../src/openai-agents-adapter.ts";
 import type {
   ToolCallContext,
@@ -176,21 +176,45 @@ test("rejects non-object schemas before calling the model", async () => {
   await adapter.dispose();
 });
 
-test("marks cancellation as best-effort and aborts the active run", async () => {
+test("aborts the active model request when the platform cancels the run", async () => {
+  let markStarted!: () => void;
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
   const model = new ScriptedModel([
-    [assistantMessage("This result should be interrupted.")],
+    modelResponder(async (call) => {
+      markStarted();
+      await new Promise<void>((resolve) => {
+        if (call.request.signal.aborted) {
+          resolve();
+          return;
+        }
+        call.request.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      return [assistantMessage("The scripted model observed cancellation.")];
+    }),
   ]);
   const adapter = new OpenAIAgentsAdapter({ model });
-  const result = await adapter.start({
+  const running = adapter.start({
     context,
-    prompt: "Return a result.",
+    prompt: "Wait for cancellation.",
     tools: [],
     toolInvoker: { async invoke() {
       throw new Error("no_tools_expected");
     } },
     emit() {},
   });
-  assert.equal(result.status, "completed");
+
+  await started;
+  await adapter.cancel(context.agentRunId, "operator_cancelled");
+  const result = await Promise.race([
+    running,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("cancellation_test_timeout")), 2_000),
+    ),
+  ]);
+
+  assert.equal(result.status, "interrupted");
+  assert.match(result.error ?? "", /operator_cancelled/);
   assert.equal(adapter.capabilities.cancellation, "best-effort");
+  model.assertComplete();
   await adapter.dispose();
 });
