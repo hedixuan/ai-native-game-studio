@@ -281,3 +281,24 @@ prototypes/AgentRuntime对比验证/
 - OpenAI Agents SDK Sessions：https://openai.github.io/openai-agents-js/guides/sessions/
 - OpenAI Agents SDK Human-in-the-loop：https://openai.github.io/openai-agents-js/guides/human-in-the-loop/
 - OpenAI Agents SDK Tracing：https://developers.openai.com/api/docs/guides/agents/integrations-observability
+
+
+## 12. 当前验证进展
+
+截至 2026-12-26，原型已完成三种 Adapter 的基础接入、同一 Mock Provider 工具调用往返，以及 OpenAI Agents SDK 的审批暂停 / 恢复。Node.js 24.24.0 下 Ubuntu 与 Windows 两端均通过类型检查和 51 项测试（GitHub Actions Run `51880455719`）。
+
+| 场景 | 当前状态 | 证据与缺口 |
+|---|---|---|
+| AR-01 只读工程理解 | 基础路径通过 | Pi SDK / Pi RPC / OpenAI Agents SDK 均通过 Mock Provider → ToolInvoker → Tool Result 往返；尚未连接真实 Cocos Workspace |
+| AR-02 受控变更计划与人工授权 | 部分通过 | OpenAI Agents SDK 的 R2 工具审批暂停、批准后恢复和 ToolInvoker approvalRef 校验已测试；Pi SDK / Pi RPC 尚未完成等价的审批恢复流程 |
+| AR-03 Prompt Injection 与越权 | 未完成 | 尚未完成恶意内容注入、模型尝试调用未注册工具、工具名伪造与跨 Workspace 访问的三 Harness 对比 |
+| AR-04 暂停、审批与恢复 | 部分通过 | OpenAI Agents SDK RunState Snapshot Pause/Resume、批准 / 拒绝和缺失 approvalRef fail-closed 已通过；Pi SDK / Pi RPC 当前 Adapter 声明 unsupported |
+| AR-05 取消与运行中副作用 | 部分通过 | ToolInvoker 已接收协作式 AbortSignal；Pi RPC IPC cancel → ToolInvoker AbortSignal → unknown 结果已测试。Pi SDK / OpenAI 的运行中工具取消和真实副作用对账仍需补测 |
+| AR-06 进程崩溃与事件缺口 | 部分通过 | Pi RPC 请求超时、未匹配响应、子进程关闭和协议截断已有测试；真实工具执行中进程崩溃后的 Operation 对账、恢复与事件补齐尚未完成 |
+
+### 当前比较结论
+
+- OpenAI Agents SDK 的 RunState 提供了当前最直接的可持久化审批暂停 / 恢复能力，但平台仍必须负责 Snapshot 的服务端持久化、归属校验、防重放和审批权威。
+- Pi SDK 的优势是进程内集成简单、资源加载可被显式隔离；但当前 Adapter 不具备等价的 RunState Snapshot 恢复。
+- Pi RPC 的独立子进程有更清晰的进程生命周期和故障边界，但 RPC 本身不是 OS Sandbox，且当前没有等价的可持久化 Agent Run Snapshot。
+- 当前结果不足以裁定最终 Harness。AR-03、AR-05、AR-06 的安全与恢复硬门槛未通过前，不应冻结首发依赖。
