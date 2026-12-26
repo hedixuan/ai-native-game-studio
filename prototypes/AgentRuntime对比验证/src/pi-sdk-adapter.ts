@@ -72,6 +72,7 @@ export class EmptyPiResourceLoader implements ResourceLoader {
   readonly #extensions: LoadExtensionsResult = {
     extensions: [],
     errors: [],
+    warnings: [],
     runtime: createExtensionRuntime(),
   };
 
@@ -393,7 +394,6 @@ export class PiSdkAdapter implements HarnessAdapter {
                 status: outcome.status,
                 operationId: outcome.operationId,
               },
-              isError: outcome.status !== "succeeded",
             };
           } catch (error) {
             active.unknownToolFailure = true;
