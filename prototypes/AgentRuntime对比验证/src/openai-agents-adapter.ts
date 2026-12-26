@@ -71,11 +71,13 @@ function toSdkToolName(platformName: string): string {
   return normalized;
 }
 
-function toSdkJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+function toSdkJsonSchema(
+  schema: Record<string, unknown>,
+): Parameters<typeof tool>[0]["parameters"] {
   const copy = structuredClone(schema);
   delete copy.$schema;
   delete copy.$id;
-  return copy;
+  return copy as unknown as Parameters<typeof tool>[0]["parameters"];
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
@@ -392,10 +394,16 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
       tools: sdkTools,
     });
 
+    const modelObject = this.#options.model as unknown as {
+      modelName?: string;
+      name?: string;
+      constructor?: { name?: string };
+    } | undefined;
     const modelFingerprint = this.#options.modelFingerprint ??
-      (this.#options.model as unknown as { modelName?: string; name?: string }).modelName ??
-      (this.#options.model as unknown as { name?: string }).name ??
-      this.#options.model.constructor.name;
+      modelObject?.modelName ??
+      modelObject?.name ??
+      modelObject?.constructor?.name ??
+      "default-model";
 
     const agentDefinitionVersion = createHash("sha256")
       .update(JSON.stringify({
