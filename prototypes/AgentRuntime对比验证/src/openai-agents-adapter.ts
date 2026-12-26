@@ -388,7 +388,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
               status: "unknown",
               reason: "tool_invoker_threw",
             });
-            controller.abort("tool_invoker_threw");
+            controller.abort("tool_runtime_invocation_outcome_unknown");
             throw error;
           }
 
