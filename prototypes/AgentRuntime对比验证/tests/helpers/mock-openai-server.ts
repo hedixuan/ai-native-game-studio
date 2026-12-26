@@ -111,15 +111,58 @@ export async function createMockOpenAIServer(): Promise<MockOpenAIServer> {
       return;
     }
 
-    response.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    });
+    if (body.stream === true) {
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      });
+      if (requests.length === 1) streamToolCall(response);
+      else streamFinalText(response);
+      response.end();
+      return;
+    }
 
-    if (requests.length === 1) streamToolCall(response);
-    else streamFinalText(response);
-    response.end();
+    response.writeHead(200, { "content-type": "application/json" });
+    const base = {
+      id: requests.length === 1 ? "chatcmpl-mock-1" : "chatcmpl-mock-2",
+      object: "chat.completion",
+      created: requests.length === 1 ? 1_800_000_000 : 1_800_000_001,
+      model: "mock-model",
+    };
+    const completion = requests.length === 1
+      ? {
+          ...base,
+          choices: [{
+            index: 0,
+            message: {
+              role: "assistant",
+              tool_calls: [{
+                id: "call_mock_1",
+                type: "function",
+                function: {
+                  name: "workspace_read",
+                  arguments: JSON.stringify({ path: "project.json" }),
+                },
+              }],
+            },
+            finish_reason: "tool_calls",
+          }],
+          usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 },
+        }
+      : {
+          ...base,
+          choices: [{
+            index: 0,
+            message: {
+              role: "assistant",
+              content: "The project manifest was inspected through the platform tool.",
+            },
+            finish_reason: "stop",
+          }],
+          usage: { prompt_tokens: 24, completion_tokens: 12, total_tokens: 36 },
+        };
+    response.end(JSON.stringify(completion));
   });
 
   await new Promise<void>((resolve, reject) => {
