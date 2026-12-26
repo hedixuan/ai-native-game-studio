@@ -318,6 +318,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
         name: sdkName,
         description: definition.description,
         parameters: toSdkJsonSchema(definition.inputSchema),
+        strict: false,
         needsApproval: definition.risk === "R2" ||
           definition.risk === "R3" ||
           definition.risk === "R4",
