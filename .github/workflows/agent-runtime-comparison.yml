@@ -29,7 +29,7 @@ jobs:
         with:
           version: 10.28.0
       - name: Install prototype dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --ignore-workspace --no-frozen-lockfile
       - name: Type-check adapters and tests
         run: pnpm check
       - name: Run deterministic harness tests
