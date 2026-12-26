@@ -96,8 +96,16 @@ export class PiRpcProcessClient {
     if (!this.#options.modulePath || !child?.connected || typeof child.send !== "function") {
       return Promise.reject(new Error("pi_rpc_ipc_channel_unavailable"));
     }
+    let normalized: Record<string, unknown>;
+    try {
+      const serialized = JSON.stringify(message);
+      if (serialized === undefined) throw new Error("pi_rpc_ipc_message_not_json_serializable");
+      normalized = JSON.parse(serialized) as Record<string, unknown>;
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
     return new Promise<void>((resolve, reject) => {
-      child.send!(message, (error) => error ? reject(error) : resolve());
+      child.send!(normalized, (error) => error ? reject(error) : resolve());
     });
   }
 
