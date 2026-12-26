@@ -139,19 +139,33 @@ export class PiRpcToolBridge {
 
     this.#activeIds.add(call.id);
     try {
-      const outcome = await this.#options.request.toolInvoker.invoke(
-        this.#options.request.context,
-        definition.name,
-        call.input,
-      );
-      this.#options.onOutcome?.(call.toolCallId, definition.name, outcome);
+      let outcome: ToolOutcome;
+      try {
+        outcome = await this.#options.request.toolInvoker.invoke(
+          this.#options.request.context,
+          definition.name,
+          call.input,
+        );
+      } catch (error) {
+        await this.#sendError(call.id, "tool_runtime_invocation_outcome_unknown");
+        this.#fail(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+
+      try {
+        this.#options.onOutcome?.(call.toolCallId, definition.name, outcome);
+      } catch {
+        // Observability callbacks must not change the authoritative tool outcome.
+      }
+
       await this.#options.client.sendIpc({
         type: "platform_tool_result",
         id: call.id,
         outcome: toIpcJson(outcome),
       });
     } catch (error) {
-      await this.#sendError(call.id, "tool_runtime_invocation_outcome_unknown");
+      // The ToolInvoker outcome is known, but the child could not receive it.
+      // Stop the AgentRun so it cannot retry based on a missing result.
       this.#fail(error instanceof Error ? error : new Error(String(error)));
     } finally {
       this.#activeIds.delete(call.id);
