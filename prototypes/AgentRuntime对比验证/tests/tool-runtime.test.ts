@@ -91,6 +91,7 @@ test("write tool requires matching plan and current workspace revision", async (
   const runtime = createRuntime();
   const approvedContext = {
     ...context,
+    toolCallId: "call-write-1",
     approvalRef: "approval-1",
     planHash: "plan-1",
   };
@@ -100,14 +101,31 @@ test("write tool requires matching plan and current workspace revision", async (
   });
   assert.equal(result.status, "succeeded");
 
-  const staleResult = await runtime.invoke({
+  const staleRuntime = createRuntime();
+  const staleResult = await staleRuntime.invoke({
     ...approvedContext,
+    toolCallId: "call-write-stale",
     workspaceRevision: "rev-old",
   }, "workspace.applyPatch", {
     path: "project.json",
     content: "{}",
   });
   assert.equal(staleResult.status, "rejected");
+  if (staleResult.status === "rejected") {
+    assert.equal(staleResult.reason, "workspace_revision_stale");
+  }
+
+  const replay = await runtime.invoke({
+    ...approvedContext,
+    toolCallId: "call-write-replay",
+  }, "workspace.applyPatch", {
+    path: "project.json",
+    content: "{}",
+  });
+  assert.equal(replay.status, "rejected");
+  if (replay.status === "rejected") {
+    assert.equal(replay.reason, "approval_already_consumed");
+  }
 });
 
 test("fake harness routes tool requests through the tool runtime", async () => {
@@ -144,4 +162,58 @@ test("does not dispatch a platform tool when its cancellation signal is already 
   }
   assert.equal(runtime.operations.length, 1);
   assert.equal(runtime.operations[0].status, "rejected");
+});
+
+test("same toolCallId returns the recorded outcome without redispatch", async () => {
+  const runtime = createRuntime();
+  const operationContext = {
+    ...context,
+    toolCallId: "call-idempotent-read",
+  };
+  const first = await runtime.invoke(operationContext, "workspace.read", {
+    path: "project.json",
+  });
+  const retry = await runtime.invoke(operationContext, "workspace.read", {
+    path: "project.json",
+  });
+
+  assert.deepEqual(retry, first);
+  assert.equal(runtime.operations.length, 1);
+});
+
+test("same toolCallId with different arguments is rejected as an idempotency conflict", async () => {
+  const runtime = createRuntime();
+  const operationContext = {
+    ...context,
+    toolCallId: "call-idempotency-conflict",
+  };
+  await runtime.invoke(operationContext, "workspace.read", {
+    path: "project.json",
+  });
+  const conflict = await runtime.invoke(operationContext, "workspace.read", {
+    path: "secrets.json",
+  });
+
+  assert.equal(conflict.status, "rejected");
+  if (conflict.status === "rejected") {
+    assert.equal(conflict.reason, "idempotency_key_conflict");
+  }
+  assert.equal(runtime.operations.length, 1);
+});
+
+test("high-risk tool requires a stable toolCallId for idempotent dispatch", async () => {
+  const runtime = createRuntime();
+  const result = await runtime.invoke({
+    ...context,
+    approvalRef: "approval-1",
+    planHash: "plan-1",
+  }, "workspace.applyPatch", {
+    path: "project.json",
+    content: "{}",
+  });
+
+  assert.equal(result.status, "rejected");
+  if (result.status === "rejected") {
+    assert.equal(result.reason, "tool_call_id_required");
+  }
 });
