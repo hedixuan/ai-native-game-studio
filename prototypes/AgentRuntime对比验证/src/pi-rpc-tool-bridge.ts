@@ -7,7 +7,9 @@ import type { PiRpcProcessClient } from "./pi-rpc-process-client.ts";
 export interface PiRpcToolBridgeOptions {
   client: PiRpcProcessClient;
   request: HarnessRunRequest;
+  onToolCall?: (toolCallId: string, toolName: string) => void;
   onOutcome?: (toolCallId: string, toolName: string, outcome: ToolOutcome) => void;
+  onDispatchUnknown?: (toolCallId: string, toolName: string, error: Error) => void;
   onToolCancel?: (toolCallId: string, toolName: string) => void;
   onFatal?: (error: Error) => void;
   maxMessageBytes?: number;
@@ -143,6 +145,11 @@ export class PiRpcToolBridge {
 
     this.#activeIds.add(call.id);
     try {
+      try {
+        this.#options.onToolCall?.(call.toolCallId, definition.name);
+      } catch {
+        // Event consumers cannot block an authorized platform operation.
+      }
       let outcome: ToolOutcome;
       try {
         outcome = await this.#options.request.toolInvoker.invoke(
@@ -151,8 +158,14 @@ export class PiRpcToolBridge {
           call.input,
         );
       } catch (error) {
+        const normalizedError = error instanceof Error ? error : new Error(String(error));
+        try {
+          this.#options.onDispatchUnknown?.(call.toolCallId, definition.name, normalizedError);
+        } catch {
+          // Event consumers cannot change the authoritative unknown outcome.
+        }
         await this.#sendError(call.id, "tool_runtime_invocation_outcome_unknown");
-        this.#fail(error instanceof Error ? error : new Error(String(error)));
+        this.#fail(normalizedError);
         return;
       }
 
