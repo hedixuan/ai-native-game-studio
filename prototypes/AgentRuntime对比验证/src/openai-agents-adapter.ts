@@ -6,7 +6,6 @@ import {
   tool,
 } from "@openai/agents";
 import type { RunToolApprovalItem } from "@openai/agents";
-import type { JsonObjectSchemaNonStrict } from "@openai/agents-core";
 import type {
   HarnessAdapter,
   HarnessApprovalDecision,
@@ -72,9 +71,7 @@ function toSdkToolName(platformName: string): string {
   return normalized;
 }
 
-function toSdkJsonSchema(
-  schema: Record<string, unknown>,
-): JsonObjectSchemaNonStrict<any> {
+function toSdkJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
   const copy = structuredClone(schema);
   delete copy.$schema;
   delete copy.$id;
@@ -86,11 +83,19 @@ function toSdkJsonSchema(
   ) {
     throw new Error("openai_function_tool_requires_object_schema");
   }
-  if (!Array.isArray(copy.required)) copy.required = [];
-  if (typeof copy.additionalProperties !== "boolean") {
-    copy.additionalProperties = false;
-  }
-  return copy as unknown as JsonObjectSchemaNonStrict<any>;
+  const required = Array.isArray(copy.required)
+    ? copy.required.filter((item): item is string => typeof item === "string")
+    : [];
+  const additionalProperties = typeof copy.additionalProperties === "boolean"
+    ? copy.additionalProperties
+    : false;
+  return {
+    ...copy,
+    type: "object",
+    properties: copy.properties,
+    required,
+    additionalProperties,
+  };
 }
 
 function encodeToolOutcome(outcome: ToolOutcome): string {
@@ -330,7 +335,10 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
       return tool({
         name: sdkName,
         description: definition.description,
-        parameters: toSdkJsonSchema(definition.inputSchema),
+        // The SDK accepts raw JSON Schema at runtime, but its non-strict schema type
+        // is not exported from the public package entrypoint. Runtime validation above
+        // keeps this boundary explicit; the cast is isolated to this SDK adapter.
+        parameters: toSdkJsonSchema(definition.inputSchema) as never,
         strict: false,
         needsApproval: definition.risk === "R2" ||
           definition.risk === "R3" ||
