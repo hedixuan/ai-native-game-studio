@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：1.5.0
+> 版本：1.6.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -124,6 +124,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 使用 Function Tool 将平台 JSON Schema 注册为模型可调用工具；执行回调只调用 ToolInvoker。
 - R2 / R3 / R4 工具设置 SDK `needsApproval`，模型提出工具调用后先暂停，不会直接执行。
 - 暂停时读取 `RunState`，生成服务端快照；快照绑定 AgentRun / TaskRun / Project / Workspace、Harness 版本、Agent Definition Hash、创建时间和待审批工具调用摘要。
+- Adapter 强制调用方提供显式、非空的 Model Fingerprint，并将其纳入 Agent Definition Hash；不得用 SDK Model 类名作为部署身份。生产值应来自平台 Model Profile 的 Provider / Model / Deployment 版本标识，模型部署变更应使旧快照失效。
 - 恢复时校验快照归属、有效期、Agent Definition Hash 与待审批调用集合；审批决策必须逐个匹配 toolCallId。
 - 通过审批时必须携带平台生成的 approvalRef；恢复后 ToolInvoker 再次独立校验 approvalRef、planHash 和 workspaceRevision。拒绝时由 RunState.reject 将拒绝结果交还模型。
 - SDK `needsApproval` 只是暂停机制，不是授权事实；平台 Approval 服务与 Tool Runtime 才是权威。
