@@ -78,6 +78,14 @@ process.stdin.on("data", (chunk) => {
         toolName: process.env.TEST_TOOL_NAME,
         input: { path: "project.json" }
       });
+      if (process.env.TEST_CANCEL_TOOL === "1") {
+        setTimeout(() => process.send({
+          type: "platform_tool_cancel",
+          id: "ipc-call-1",
+          toolCallId: "tool-call-1",
+          toolName: process.env.TEST_TOOL_NAME
+        }), 10);
+      }
     }
   }
 });
@@ -87,6 +95,7 @@ process.stdin.on("end", () => process.exit(0));
 async function withRpcProcess(
   toolName: string,
   run: (client: PiRpcProcessClient) => Promise<void>,
+  extraEnv: Record<string, string> = {},
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "pi-rpc-bridge-"));
   const modulePath = join(cwd, "fake-pi-cli.js");
@@ -98,6 +107,7 @@ async function withRpcProcess(
     env: {
       PATH: process.env.PATH ?? "",
       TEST_TOOL_NAME: toolName,
+      ...extraEnv,
     },
     startupTimeoutMs: 5_000,
     commandTimeoutMs: 5_000,
@@ -210,4 +220,69 @@ test("rejects an IPC tool call outside the platform allowlist", async () => {
     assert.equal(ack.reason, "platform_tool_not_allowlisted");
     await bridge.dispose();
   });
+});
+
+test("forwards RPC tool cancellation to the platform ToolInvoker signal", async () => {
+  await withRpcProcess("workspace.read", async (client) => {
+    let signalAborted = false;
+    const cancellations: Array<{ toolCallId: string; toolName: string }> = [];
+    const observed: ToolOutcome[] = [];
+    const bridge = new PiRpcToolBridge({
+      client,
+      request: makeRequest({
+        async invoke(_context, _toolName, _input, signal) {
+          assert.ok(signal);
+          return new Promise<ToolOutcome>((resolve) => {
+            if (signal.aborted) {
+              signalAborted = true;
+              resolve({
+                status: "unknown",
+                reason: "cancelled_after_dispatch",
+                operationId: "rpc-cancel-operation-1",
+              });
+              return;
+            }
+            signal.addEventListener("abort", () => {
+              signalAborted = true;
+              resolve({
+                status: "unknown",
+                reason: "cancelled_after_dispatch",
+                operationId: "rpc-cancel-operation-1",
+              });
+            }, { once: true });
+          });
+        },
+      }),
+      onToolCancel(toolCallId, toolName) {
+        cancellations.push({ toolCallId, toolName });
+      },
+      onOutcome(_toolCallId, _toolName, outcome) {
+        observed.push(outcome);
+      },
+    });
+    bridge.start();
+
+    const ackPromise = new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("bridge_ack_timeout")), 2_000);
+      const unsubscribe = client.subscribeIpc((message) => {
+        const record = message as { type?: string };
+        if (record.type === "bridge_ack") {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(message);
+        }
+      });
+    });
+    await client.promptAndWait("Start a tool call and cancel it.");
+    const ack = await ackPromise as { outcome: ToolOutcome };
+
+    assert.equal(signalAborted, true);
+    assert.deepEqual(cancellations, [{
+      toolCallId: "tool-call-1",
+      toolName: "workspace.read",
+    }]);
+    assert.equal(observed[0]?.status, "unknown");
+    assert.equal(ack.outcome.status, "unknown");
+    await bridge.dispose();
+  }, { TEST_CANCEL_TOOL: "1" });
 });
