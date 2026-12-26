@@ -168,6 +168,7 @@ export class OpenAIAgentsAdapter implements HarnessAdapter {
               request.context,
               definition.name,
               input,
+              controller.signal,
             );
           } catch (error) {
             // A thrown ToolInvoker call has an unknown side-effect outcome.
