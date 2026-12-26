@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：1.3.0
+> 版本：1.4.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -128,6 +128,8 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 通过审批时必须携带平台生成的 approvalRef；恢复后 ToolInvoker 再次独立校验 approvalRef、planHash 和 workspaceRevision。拒绝时由 RunState.reject 将拒绝结果交还模型。
 - SDK `needsApproval` 只是暂停机制，不是授权事实；平台 Approval 服务与 Tool Runtime 才是权威。
 - Snapshot 是不透明的服务端状态，不得暴露给浏览器或接受客户端回传的任意状态字符串。Adapter 不承担 Snapshot 持久化、用户身份认证、审批人权限校验或防重放。
+- 已验证同一 RunState Snapshot 可被重复恢复，SDK 不会自动将 Snapshot 标记为已消费。平台必须原子地一次性消费 approvalRef，并以 project/task/agent/toolCall 维度建立 Operation 幂等键；重放同一工具调用只能返回已记录结果，不得再次派发副作用。
+- Fake Tool Runtime 已加入内存级 approvalRef 一次性消费和 toolCallId 幂等测试；该实现仅证明平台边界的行为契约，不具备跨进程持久化和并发事务保证。生产实现需由持久化 Approval / Operation 存储与事务边界承担。
 - 通过 ScriptedModel 与 Chat Completions Mock Server 验证批准、拒绝、缺失 approvalRef fail-closed 三条路径。
 
 Pi SDK / Pi RPC 暂时没有在本原型中实现等价的可持久化 RunState Snapshot Pause/Resume；后续需判断是否由平台层通用 Approval Gate + Harness 特定恢复机制补齐，不能把保持进程和等待 Promise 误认为可恢复快照。
