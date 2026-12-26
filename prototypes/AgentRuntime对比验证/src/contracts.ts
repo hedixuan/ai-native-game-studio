@@ -14,6 +14,7 @@ export interface ToolCallContext {
   approvalRef?: string;
   planHash?: string;
   workspaceRevision?: string;
+  toolCallId?: string;
 }
 
 /** JSON Schema Draft 2020-12 object exposed to the Harness and model. */
@@ -105,6 +106,7 @@ export interface HarnessRunResult {
   status: "completed" | "paused" | "interrupted" | "failed";
   output?: string;
   snapshot?: HarnessRunSnapshot;
+  approvalRequests?: HarnessApprovalRequest[];
   error?: string;
 }
 
