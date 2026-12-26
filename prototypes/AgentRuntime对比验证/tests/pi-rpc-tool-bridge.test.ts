@@ -79,7 +79,7 @@ process.stdin.on("data", (chunk) => {
         input: { path: "project.json" }
       }, () => {
         if (process.env.TEST_CRASH_AFTER_TOOL === "1") {
-          setTimeout(() => process.exit(17), 30);
+          setTimeout(() => process.exit(17), 100);
         }
         if (process.env.TEST_CANCEL_TOOL === "1") {
           setTimeout(() => process.send({
