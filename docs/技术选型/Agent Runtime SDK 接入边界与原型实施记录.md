@@ -45,7 +45,7 @@ Harness 必须获得每个工具的：
 
 ## 4. Pi RPC 接入边界
 
-Pi RPC 是长生命周期子进程，通过 stdin/stdout JSONL 交换命令、响应和事件。
+Pi RPC 是长生命周期子进程，通过 stdin/stdout JSONL 交换命令、响应和事件。Pi CLI 本身支持 JSONL Session 持久化 / 继续会话；当前 Harness Adapter 显式传入 `--no-session`，避免把用户机器上的本地会话文件当作平台权威状态。即使启用 CLI Session，它也只是对话历史恢复，不等价于平台可验证的 in-flight RunState Snapshot。
 
 完整客户端必须：
 - stdout 仅作为协议通道，stderr 仅作为诊断通道；
