@@ -14,6 +14,7 @@ permissions:
 jobs:
   workflow-runtime-comparison:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: prototypes/WorkflowRuntime对比验证
@@ -24,6 +25,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Set up Java for Temporal Test Server
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
