@@ -218,3 +218,30 @@ test("aborts the active model request when the platform cancels the run", async 
   model.assertComplete();
   await adapter.dispose();
 });
+
+test("aborts the AgentRun when ToolInvoker throws with an unknown side-effect outcome", async () => {
+  const model = new ScriptedModel([
+    [functionCall("workspace_read", { path: "project.json" }, { callId: "call_read_unknown" })],
+  ]);
+  const emitted: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
+  const adapter = new OpenAIAgentsAdapter({ model });
+  const result = await adapter.start(createRequest(
+    model,
+    { async invoke() {
+      throw new Error("connection_lost_after_dispatch");
+    } },
+    [readTool],
+    emitted,
+  ));
+
+  assert.equal(result.status, "interrupted");
+  assert.match(result.error ?? "", /tool_runtime_invocation_outcome_unknown/);
+  assert.ok(emitted.some((event) =>
+    event.kind === "tool.failed" &&
+    event.payload?.status === "unknown" &&
+    event.payload?.reason === "tool_invoker_threw",
+  ));
+  assert.equal(model.calls.length, 1);
+  model.assertComplete();
+  await adapter.dispose();
+});
