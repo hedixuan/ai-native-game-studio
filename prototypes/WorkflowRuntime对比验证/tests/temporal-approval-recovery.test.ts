@@ -95,21 +95,20 @@ test("Temporal persists approval wait and retries a committed Activity without d
     failAfterCommitOnceFor: new Set([input.operationIdentity.operationKey]),
   });
   const worker = await createWorker(env, port);
-  const workerRun = worker.run();
 
   try {
     const handle = await startWorkflow(env, input);
+    const workerRun = worker.runUntil(handle.result());
     await waitForStatus(handle, "waiting");
     await handle.executeUpdate(submitApproval, { args: [approval()] });
 
-    const result = await handle.result();
+    const result = await workerRun;
     assert.equal(result.status, "succeeded");
     assert.equal(port.sideEffectCount, 1);
     assert.equal(port.attempts.get(input.operationIdentity.operationKey), 2);
     assert.equal(await handle.query(queryWorkflowStatus), "succeeded");
   } finally {
-    worker.shutdown();
-    await workerRun;
+    if (worker.state === "RUNNING") worker.shutdown();
     await env.teardown();
   }
 });
@@ -119,29 +118,30 @@ test("Temporal resumes a persisted approval wait after the Worker process is rep
   const input = makeInput("temporal-worker-restart-1");
   const port = new FakeOperationPort();
   const firstWorker = await createWorker(env, port);
-  const firstWorkerRun = firstWorker.run();
+  let stopFirstWorker!: () => void;
+  const firstWorkerStop = new Promise<void>((resolve) => { stopFirstWorker = resolve; });
+  const firstWorkerRun = firstWorker.runUntil(firstWorkerStop);
 
   let secondWorker: Worker | undefined;
-  let secondWorkerRun: Promise<void> | undefined;
+  let secondWorkerRun: Promise<unknown> | undefined;
   try {
     const handle = await startWorkflow(env, input);
     await waitForStatus(handle, "waiting");
 
-    firstWorker.shutdown();
+    stopFirstWorker();
     await firstWorkerRun;
 
     secondWorker = await createWorker(env, port);
-    secondWorkerRun = secondWorker.run();
+    secondWorkerRun = secondWorker.runUntil(handle.result());
 
     await handle.executeUpdate(submitApproval, { args: [approval()] });
-    const result = await handle.result();
+    const result = await secondWorkerRun;
 
     assert.equal(result.status, "succeeded");
     assert.equal(port.sideEffectCount, 1);
     assert.equal(await handle.query(queryWorkflowStatus), "succeeded");
   } finally {
-    secondWorker?.shutdown();
-    if (secondWorkerRun) await secondWorkerRun;
+    if (secondWorker?.state === "RUNNING") secondWorker.shutdown();
     await env.teardown();
   }
 });
@@ -151,10 +151,10 @@ test("Temporal rejects an approval for another approval key without dispatching 
   const input = makeInput("temporal-approval-mismatch-1");
   const port = new FakeOperationPort();
   const worker = await createWorker(env, port);
-  const workerRun = worker.run();
 
   try {
     const handle = await startWorkflow(env, input);
+    const workerRun = worker.runUntil(handle.result());
     await waitForStatus(handle, "waiting");
     await assert.rejects(
       handle.executeUpdate(submitApproval, {
@@ -164,13 +164,12 @@ test("Temporal rejects an approval for another approval key without dispatching 
     );
     assert.equal(port.sideEffectCount, 0);
     await handle.executeUpdate(submitApproval, { args: [approval("rejected")] });
-    const result = await handle.result();
+    const result = await workerRun;
     assert.equal(result.status, "failed");
     if (result.status === "failed") assert.equal(result.reason, "approval_rejected");
     assert.equal(port.sideEffectCount, 0);
   } finally {
-    worker.shutdown();
-    await workerRun;
+    if (worker.state === "RUNNING") worker.shutdown();
     await env.teardown();
   }
 });
