@@ -115,6 +115,7 @@ CREATE TABLE workflow_approvals (
   decided_by TEXT,
   decided_at TIMESTAMPTZ,
   consumed_at TIMESTAMPTZ,
+  consumed_operation_key TEXT UNIQUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (workflow_run_id, approval_key)
 );
