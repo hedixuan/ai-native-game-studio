@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: workflow-runtime-comparison-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   workflow-runtime-comparison:
     runs-on: ubuntu-latest
