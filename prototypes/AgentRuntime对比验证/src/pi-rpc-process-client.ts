@@ -1,11 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { PiRpcJsonlDecoder } from "./pi-rpc-framing.ts";
 import { PiRpcResponseRouter, type PiRpcResponse } from "./pi-rpc-router.ts";
 
 export interface PiRpcProcessClientOptions {
   /** Absolute executable path; use process.execPath for a pinned Node runtime. */
-  command: string;
+  /** Absolute executable path for a plain child process. */
+  command?: string;
+  /** JavaScript entrypoint for a Node child with a dedicated process IPC channel. */
+  modulePath?: string;
   /** Argument vector. No shell is ever used. */
   args: string[];
   cwd: string;
@@ -33,6 +36,7 @@ export class PiRpcProcessClient {
   readonly #decoder: PiRpcJsonlDecoder;
   readonly #router: PiRpcResponseRouter;
   readonly #listeners = new Set<(event: Record<string, unknown>) => void>();
+  readonly #ipcListeners = new Set<(message: unknown) => void>();
   #child: ChildProcess | undefined;
   #closePromise: Promise<PiRpcCloseInfo> | undefined;
   #resolveClose: ((info: PiRpcCloseInfo) => void) | undefined;
@@ -44,7 +48,15 @@ export class PiRpcProcessClient {
   #fatalError: Error | undefined;
 
   constructor(options: PiRpcProcessClientOptions) {
-    if (!options.command.trim()) throw new Error("pi_rpc_command_required");
+    if (Boolean(options.command) === Boolean(options.modulePath)) {
+      throw new Error("pi_rpc_exactly_one_of_command_or_module_path_required");
+    }
+    if (options.command !== undefined && !options.command.trim()) {
+      throw new Error("pi_rpc_command_required");
+    }
+    if (options.modulePath !== undefined && !options.modulePath.trim()) {
+      throw new Error("pi_rpc_module_path_required");
+    }
     if (!options.cwd.trim()) throw new Error("pi_rpc_cwd_required");
     if (!Array.isArray(options.args)) throw new TypeError("pi_rpc_args_must_be_array");
     if (!options.env || typeof options.env !== "object") {
@@ -74,17 +86,40 @@ export class PiRpcProcessClient {
     return () => this.#listeners.delete(listener);
   }
 
+  subscribeIpc(listener: (message: unknown) => void): () => void {
+    this.#ipcListeners.add(listener);
+    return () => this.#ipcListeners.delete(listener);
+  }
+
+  sendIpc(message: unknown): Promise<void> {
+    const child = this.#child;
+    if (!this.#options.modulePath || !child?.connected || typeof child.send !== "function") {
+      return Promise.reject(new Error("pi_rpc_ipc_channel_unavailable"));
+    }
+    return new Promise<void>((resolve, reject) => {
+      child.send!(message, (error) => error ? reject(error) : resolve());
+    });
+  }
+
   async start(): Promise<void> {
     if (this.#disposed) throw new Error("pi_rpc_client_disposed");
     if (this.#started || this.#child) throw new Error("pi_rpc_client_already_started");
 
-    const child = spawn(this.#options.command, this.#options.args, {
-      cwd: this.#options.cwd,
-      env: this.#options.env,
-      stdio: ["pipe", "pipe", "pipe"],
-      shell: false,
-      windowsHide: true,
-    });
+    const child = this.#options.modulePath
+      ? fork(this.#options.modulePath, this.#options.args, {
+          cwd: this.#options.cwd,
+          env: this.#options.env,
+          stdio: ["pipe", "pipe", "pipe", "ipc"],
+          execArgv: [],
+          windowsHide: true,
+        })
+      : spawn(this.#options.command!, this.#options.args, {
+          cwd: this.#options.cwd,
+          env: this.#options.env,
+          stdio: ["pipe", "pipe", "pipe"],
+          shell: false,
+          windowsHide: true,
+        });
     this.#child = child;
 
     const stdout = child.stdout as Readable | null;
@@ -116,6 +151,9 @@ export class PiRpcProcessClient {
     child.once("error", (error) => {
       this.#fatal(error);
     });
+    if (this.#options.modulePath) {
+      child.on("message", (message) => this.#publishIpc(message));
+    }
     child.once("close", (code, signal) => {
       this.#router.close(
         `pi_rpc_process_closed:code=${String(code)}:signal=${String(signal)}`,
@@ -236,6 +274,7 @@ export class PiRpcProcessClient {
     this.#disposed = true;
     await this.stop();
     this.#listeners.clear();
+    this.#ipcListeners.clear();
   }
 
   async #waitForSpawn(child: ChildProcess, timeoutMs: number): Promise<void> {
@@ -307,6 +346,16 @@ export class PiRpcProcessClient {
       }
     } catch (error) {
       this.#fatal(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  #publishIpc(message: unknown): void {
+    for (const listener of this.#ipcListeners) {
+      try {
+        listener(message);
+      } catch {
+        // Consumer callbacks must not break the process IPC channel.
+      }
     }
   }
 
