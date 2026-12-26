@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 65 项测试全部通过（GitHub Actions Run `51891662523`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量，并通过 RunState Snapshot 支持 R2-R4 工具审批暂停、批准 / 拒绝和恢复。
+当前已建立平台无关的 Harness 契约、Fake Tool Runtime、工具输入 JSON Schema，以及 Pi SDK、Pi RPC、OpenAI Agents SDK 三种 Adapter。三种候选均已通过同一套本地 OpenAI-compatible Mock Server 完成 HTTP 工具调用往返；真实 Pi CLI 1.11.0 的扩展加载和 IPC 握手在 Ubuntu / Windows 均通过。Node.js 24.24.0 下两端类型检查通过，均为 66 项测试全部通过（GitHub Actions Run `51891942337`）。OpenAI Agents SDK Adapter 使用 `stream: true` 与 `toTextStream()` 输出模型增量，并通过 RunState Snapshot 支持 R2-R4 工具审批暂停、批准 / 拒绝和恢复。
 
 当前不连接真实模型，不访问真实 Cocos 工程，不执行 Shell / Git / 文件系统写入，也不使用生产凭据。
 
@@ -33,7 +33,7 @@ pnpm test
 - `src/pi-rpc-tool-bridge.ts`：校验子进程工具调用是否在平台 allowlist 中，并通过 ToolInvoker 执行。
 - `src/pi-rpc-harness-adapter.ts`：构造受限 CLI 参数、校验可信扩展 SHA-256 和工具清单握手，连接 RPC 与平台控制面。
 - `extensions/platform-tools.js`：唯一显式加载的可信扩展，通过 Node IPC 将 Pi 工具调用交给父进程。
-- `src/openai-agents-adapter.ts`：仅注册显式传入的 Function Tools，所有执行委托给平台 ToolInvoker；关闭 SDK Tracing，不注册 Hosted Tools / MCP / Shell 等能力。
+- `src/openai-agents-adapter.ts`：仅注册显式传入的 Function Tools，所有执行委托给平台 ToolInvoker；关闭 SDK Tracing，不注册 Hosted Tools / MCP / Shell 等能力；要求显式 Model Fingerprint 并将其绑定到可恢复快照。
 - `src/pi-sdk-adapter.ts`：使用空 ResourceLoader、内存 Settings / Session、平台 ModelRuntime 和显式 Tool Allowlist；仅将自定义工具桥接到 ToolInvoker。
 - `tests/pi-rpc-framing.test.ts`：覆盖分块输入、Unicode、CRLF、非法记录、超长记录和截断输入。
 - `tests/pi-rpc-router.test.ts`：覆盖并发响应乱序、命令错误、超时、连接关闭和未匹配响应。
