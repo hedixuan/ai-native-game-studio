@@ -385,7 +385,6 @@ export class PostgresWorkflowStore {
     );
     return updated.rowCount === 1;
   }
-}
 
   async consumeApprovalAndInsertOperation(input: {
     approvalRef: string;
@@ -511,3 +510,4 @@ export class PostgresWorkflowStore {
       client.release();
     }
   }
+}
