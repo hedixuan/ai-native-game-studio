@@ -105,6 +105,7 @@ test("Temporal persists approval wait and retries a committed Activity without d
     failAfterCommitOnceFor: new Set([input.operationIdentity.operationKey]),
   });
   const worker = await createWorker(env, port);
+  let workerFinished = false;
 
   try {
     const handle = await startWorkflow(env, input);
@@ -113,6 +114,7 @@ test("Temporal persists approval wait and retries a committed Activity without d
     await handle.executeUpdate(submitApproval, { args: [approval()] });
 
     const result = await workerRun;
+    workerFinished = true;
     assert.equal(result.status, "succeeded");
     assert.equal(port.sideEffectCount, 1);
     assert.equal(port.attempts.get(input.operationIdentity.operationKey), 2);
@@ -166,6 +168,7 @@ test("Temporal rejects an approval for another approval key without dispatching 
   const input = makeInput("temporal-approval-mismatch-1");
   const port = new FakeOperationPort();
   const worker = await createWorker(env, port);
+  let workerFinished = false;
 
   try {
     const handle = await startWorkflow(env, input);
@@ -180,6 +183,7 @@ test("Temporal rejects an approval for another approval key without dispatching 
     assert.equal(port.sideEffectCount, 0);
     await handle.executeUpdate(submitApproval, { args: [approval("rejected")] });
     const result = await workerRun;
+    workerFinished = true;
     assert.equal(result.status, "failed");
     if (result.status === "failed") assert.equal(result.reason, "approval_rejected");
     assert.equal(port.sideEffectCount, 0);
