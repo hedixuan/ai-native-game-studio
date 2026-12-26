@@ -113,7 +113,9 @@ export interface HarnessRunSnapshot {
   harnessVersion: string;
   agentDefinitionVersion: string;
   agentRunId: string;
+  taskRunId: string;
   projectId: string;
+  workspaceId: string;
   opaqueState: string;
   createdAt: string;
   pendingApprovals?: HarnessApprovalRequest[];
