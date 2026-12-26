@@ -258,3 +258,27 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 - OpenAI Agents SDK Human-in-the-loop：https://openai.github.io/openai-agents-js/guides/human-in-the-loop/
 - OpenAI Agents SDK MCP：https://openai.github.io/openai-agents-js/guides/mcp/
 - OpenAI Agents SDK Tracing：https://developers.openai.com/api/docs/guides/agents/integrations-observability
+
+
+## 10. 当前对比原型验证进展
+
+截至 2026-12-26，统一原型位于 `prototypes/AgentRuntime对比验证/`，使用同一套 Harness Adapter / ToolInvoker 契约，首轮已完成机制级验证：
+
+| 候选 | 已验证范围 | 尚未验证 |
+|---|---|---|
+| Pi SDK 1.11.0 | Empty ResourceLoader；关闭内建工具；显式 customTools；平台 ModelRuntime 注入；Faux Provider 确定性工具调用 | 真实模型请求、长时运行与真实 Workspace |
+| Pi RPC 1.11.0 | 真实 CLI 在 Ubuntu / Windows 启动；受限 CLI 参数；真实 Extension 加载与 IPC readiness；假 CLI 完整 ToolInvoker IPC 桥接 | 真实模型驱动的工具调用、异常断线后的真实操作对账 |
+| OpenAI Agents SDK TS 0.25.0 | Function Tool 到 ToolInvoker 桥接；ScriptedModel 确定性机制测试；Tracing / Hosted Tools 等默认能力不作为平台执行入口 | 真实 Provider、真实模型、生产级 RunState 持久化与恢复 |
+
+GitHub Actions Run `51877236564` 在 Node.js 24.24.0 下分别通过 Ubuntu 与 Windows Runner：两端均完成类型检查，43 项测试全部通过。测试覆盖平台契约、Scripted / Faux Harness、Pi RPC 假 CLI 与真实 CLI 启动 / Extension 注册握手。
+
+**当前不作胜负裁定。** 这些结果证明候选接入方式可以被平台控制面约束，不代表已验证真实模型下的稳定性、真实工程副作用或 OS Sandbox 安全性。尤其 Pi SDK 是进程内运行，Pi RPC 是子进程运行；二者都不能替代 Windows Sandbox。
+
+下一阶段应在受控模型凭据与测试 Workspace 下执行真实模型 E2E，并按 AR-01～AR-06 统一验证：
+- 工具 Schema 与 ToolInvoker 授权是否一致；
+- 模型拒绝 / 失败 / unknown 结果下是否发生重复副作用；
+- 用户取消、Worker / Harness 崩溃、进程断线后的状态对账；
+- 长时运行、事件缺口和上下文恢复；
+- 模型 Provider 与 Harness 的版本兼容和许可证边界。
+
+在真实模型 E2E 和副作用恢复门槛通过前，Pi SDK / Pi RPC / OpenAI Agents SDK 均维持候选，不进入正式平台依赖冻结。
