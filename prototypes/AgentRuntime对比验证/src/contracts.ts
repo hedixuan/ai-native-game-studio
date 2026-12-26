@@ -31,10 +31,16 @@ export interface ToolDefinition<TInput = unknown> {
 }
 
 export interface ToolInvoker {
+  /**
+   * signal is a cooperative cancellation request, not proof that side effects
+   * were rolled back. Implementations must still return unknown when outcome
+   * reconciliation is required.
+   */
   invoke(
     context: ToolCallContext,
     toolName: string,
     input: unknown,
+    signal?: AbortSignal,
   ): Promise<ToolOutcome>;
 }
 
