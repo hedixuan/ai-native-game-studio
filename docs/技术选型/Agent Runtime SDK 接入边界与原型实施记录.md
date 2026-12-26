@@ -124,6 +124,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 原型文件：
 - `prototypes/AgentRuntime对比验证/src/openai-agents-adapter.ts`
 - `prototypes/AgentRuntime对比验证/tests/openai-agents-adapter.test.ts`
+- `prototypes/AgentRuntime对比验证/tests/openai-agents-real-model-mock.test.ts`
 
 已实现：
 - 只注册 HarnessRunRequest 显式提供的 Function Tools；将平台工具名转换为 SDK 允许的函数名，并拒绝转换冲突。
@@ -131,6 +132,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - ToolInvoker 返回 rejected / failed / unknown 时将结构化结果交回模型；ToolInvoker 本身抛异常时，将副作用视为 unknown 并中止 AgentRun，避免 Harness 主动让模型继续重试。
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
+- 使用 `OpenAIProvider({ baseURL, apiKey, useResponses: false })` 连接本地 Mock Server，验证 Chat Completions → Function Tool → ToolInvoker → Tool Result → Final Response 的完整往返。
 
 明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 46 项通过（Run `51877958268`，Commit `1fd403e78047fcad8ae17b0f1e683e2c60b41655`）。Pi SDK 1.11.0、真实 Pi CLI 1.11.0 与 OpenAI Agents SDK TS 0.25.0 均已通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返；Pi 两种接入方式走 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
 
