@@ -245,6 +245,17 @@ export class PostgresWorkflowStore {
          RETURNING lease_until, fencing_token, attempt_count`,
         [row.node_run_id, input.ownerId, input.leaseSeconds],
       );
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: row.workflow_run_id,
+        eventType: "workflow.node.running",
+        source: "worker",
+        payload: {
+          nodeRunId: row.node_run_id,
+          nodeId: row.node_id,
+          ownerId: input.ownerId,
+          fencingToken: Number(updated.rows[0].fencing_token),
+        },
+      });
       await client.query("COMMIT");
       return {
         nodeRunId: row.node_run_id,
@@ -326,22 +337,45 @@ export class PostgresWorkflowStore {
     workspaceRevision: string;
     expiresAt: string;
   }): Promise<void> {
-    await this.#pool.query(
-      `INSERT INTO workflow_approvals (
-        approval_id, workflow_run_id, node_run_id, approval_key, approval_ref,
-        plan_hash, workspace_revision, status, expires_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8)`,
-      [
-        input.approvalId,
-        input.workflowRunId,
-        input.nodeRunId,
-        input.approvalKey,
-        input.approvalRef,
-        input.planHash,
-        input.workspaceRevision,
-        input.expiresAt,
-      ],
-    );
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO workflow_approvals (
+          approval_id, workflow_run_id, node_run_id, approval_key, approval_ref,
+          plan_hash, workspace_revision, status, expires_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8)`,
+        [
+          input.approvalId,
+          input.workflowRunId,
+          input.nodeRunId,
+          input.approvalKey,
+          input.approvalRef,
+          input.planHash,
+          input.workspaceRevision,
+          input.expiresAt,
+        ],
+      );
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: input.workflowRunId,
+        eventType: "workflow.approval.created",
+        source: "platform",
+        payload: {
+          approvalRef: input.approvalRef,
+          approvalKey: input.approvalKey,
+          nodeRunId: input.nodeRunId,
+          planHash: input.planHash,
+          workspaceRevision: input.workspaceRevision,
+          expiresAt: input.expiresAt,
+        },
+      });
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async decideApproval(input: {
@@ -393,14 +427,35 @@ export class PostgresWorkflowStore {
   }
 
   async consumeApproval(approvalRef: string): Promise<boolean> {
-    const result = await this.#pool.query(
-      `UPDATE workflow_approvals
-       SET status='consumed', consumed_at=clock_timestamp()
-       WHERE approval_ref=$1 AND status='approved'
-         AND consumed_at IS NULL AND expires_at>clock_timestamp()`,
-      [approvalRef],
-    );
-    return result.rowCount === 1;
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `UPDATE workflow_approvals
+         SET status='consumed', consumed_at=clock_timestamp()
+         WHERE approval_ref=$1 AND status='approved'
+           AND consumed_at IS NULL AND expires_at>clock_timestamp()
+         RETURNING workflow_run_id, node_run_id`,
+        [approvalRef],
+      );
+      if (!result.rowCount) {
+        await client.query("COMMIT");
+        return false;
+      }
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: result.rows[0].workflow_run_id,
+        eventType: "workflow.approval.consumed",
+        source: "platform",
+        payload: { approvalRef, nodeRunId: result.rows[0].node_run_id },
+      });
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async insertOperation(input: {
@@ -471,8 +526,8 @@ export class PostgresWorkflowStore {
     try {
       await client.query("BEGIN");
       const selected = await client.query(
-        `SELECT operation_id, operation_key, status, attempt_count,
-                lease_until, fencing_token,
+        `SELECT operation_id, operation_key, workflow_run_id, node_run_id,
+                status, attempt_count, lease_until, fencing_token,
                 (lease_until <= clock_timestamp()) AS lease_expired
          FROM workflow_operations
          WHERE operation_key=$1
@@ -497,6 +552,17 @@ export class PostgresWorkflowStore {
            WHERE operation_key=$1 AND status='running'`,
           [input.operationKey],
         );
+        await this.#appendEventInTransaction(client, {
+          workflowRunId: row.workflow_run_id,
+          eventType: "workflow.operation.unknown",
+          source: "operation",
+          payload: {
+            operationId: row.operation_id,
+            operationKey: input.operationKey,
+            nodeRunId: row.node_run_id,
+            reason: "operation_lease_expired",
+          },
+        });
         await client.query("COMMIT");
         return {
           operationId: row.operation_id,
@@ -521,6 +587,17 @@ export class PostgresWorkflowStore {
                    lease_owner, lease_until, fencing_token`,
         [input.operationKey, input.ownerId, input.leaseSeconds],
       );
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: row.workflow_run_id,
+        eventType: "workflow.operation.running",
+        source: "operation",
+        payload: {
+          operationId: row.operation_id,
+          operationKey: input.operationKey,
+          ownerId: input.ownerId,
+          fencingToken: Number(updated.rows[0].fencing_token),
+        },
+      });
       await client.query("COMMIT");
       const claimed = updated.rows[0];
       return {
@@ -697,6 +774,26 @@ export class PostgresWorkflowStore {
       if (consumed.rowCount !== 1) {
         throw new Error("approval_consumption_race");
       }
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: row.workflow_run_id,
+        eventType: "workflow.approval.consumed",
+        source: "platform",
+        payload: {
+          approvalRef: input.approvalRef,
+          operationKey: input.identity.operationKey,
+          nodeRunId: row.node_run_id,
+        },
+      });
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: row.workflow_run_id,
+        eventType: `workflow.operation.${operationRow.status}`,
+        source: "operation",
+        payload: {
+          operationId: operationRow.operation_id,
+          operationKey: operationRow.operation_key,
+          nodeRunId: row.node_run_id,
+        },
+      });
       await client.query("COMMIT");
       return {
         created,
