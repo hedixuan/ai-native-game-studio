@@ -27,7 +27,7 @@ Harness 必须获得每个工具的：
 
 已确认的官方 API / 语义：
 - `createAgentSession()` 创建 AgentSession；`prompt()` 在本次 Agent 运行完成后 resolve。
-- `SessionManager.inMemory()` 可避免默认会话文件持久化。
+- `SessionManager.inMemory()` 可避免默认会话文件持久化；SDK 也支持 `SessionManager.create()`、`continueRecent()`、`open()` 持久化和恢复 JSONL 对话会话。该能力恢复的是会话历史 / 分支，不等价于包含待审批工具调用与运行时控制状态的 RunState Snapshot；当前 Adapter 仍使用 in-memory。
 - `session.subscribe()` 提供消息、工具、队列、压缩、重试和运行生命周期事件。
 - `agent_end` 只表示低层 Agent Run 结束；需要以 `agent_settled` 判断 Pi 不会继续自动运行。
 - `session.abort()` 中断当前操作；`session.dispose()` 会中止活动工作并释放扩展上下文和监听器。
