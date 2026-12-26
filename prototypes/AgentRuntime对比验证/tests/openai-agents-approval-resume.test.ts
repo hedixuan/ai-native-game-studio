@@ -255,3 +255,92 @@ test("fails closed when approval decisions omit the platform approval reference"
     await server.close();
   }
 });
+
+test("restores a JSON-serialized RunState snapshot in a new adapter instance", async () => {
+  const finalText = "The project file was updated after worker restart.";
+  const { server, provider, adapter: firstAdapter } = await createHarness(finalText);
+  let invocations = 0;
+  const toolInvoker: ToolInvoker = {
+    async invoke() {
+      invocations += 1;
+      return {
+        status: "succeeded",
+        value: { updated: true },
+        operationId: "openai-restart-operation-1",
+      };
+    },
+  };
+
+  let secondAdapter: OpenAIAgentsAdapter | undefined;
+  try {
+    const paused = await firstAdapter.start(makeRequest(toolInvoker, () => undefined));
+    assert.equal(paused.status, "paused");
+    assert.ok(paused.snapshot);
+    const persistedSnapshot = JSON.parse(JSON.stringify(paused.snapshot)) as NonNullable<typeof paused.snapshot>;
+
+    await firstAdapter.dispose();
+    secondAdapter = new OpenAIAgentsAdapter({
+      model: await provider.getModel("mock-model"),
+      modelFingerprint: "mock-provider:mock-model",
+    });
+
+    const resumed = await secondAdapter.resume(
+      makeRequest(toolInvoker, () => undefined, [{
+        toolCallId: "call_mock_1",
+        decision: "approve",
+        approvalRef: "approval-after-restart",
+        planHash: "plan-after-restart",
+        workspaceRevision: "revision-after-restart",
+      }]),
+      persistedSnapshot,
+    );
+
+    assert.equal(resumed.status, "completed", resumed.error);
+    assert.equal(resumed.output, finalText);
+    assert.equal(invocations, 1);
+    assert.equal(server.requests.length, 2);
+  } finally {
+    await firstAdapter.dispose();
+    await secondAdapter?.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
+
+test("rejects a serialized RunState snapshot bound to a different project", async () => {
+  const { server, provider, adapter } = await createHarness("Should not resume.");
+  let invocations = 0;
+  const toolInvoker: ToolInvoker = {
+    async invoke() {
+      invocations += 1;
+      return {
+        status: "succeeded",
+        value: null,
+        operationId: "must-not-run",
+      };
+    },
+  };
+
+  try {
+    const paused = await adapter.start(makeRequest(toolInvoker, () => undefined));
+    assert.equal(paused.status, "paused");
+    const tampered = {
+      ...paused.snapshot!,
+      projectId: "another-project",
+    };
+
+    const resumed = await adapter.resume(
+      makeRequest(toolInvoker, () => undefined),
+      tampered,
+    );
+
+    assert.equal(resumed.status, "failed");
+    assert.match(resumed.error ?? "", /snapshot_ownership_mismatch/);
+    assert.equal(invocations, 0);
+    assert.equal(server.requests.length, 1);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
