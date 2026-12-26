@@ -74,7 +74,7 @@ test("runs a scripted read-only tool call through the platform ToolInvoker", asy
     },
   };
   const emitted: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const result = await adapter.start(createRequest(model, toolInvoker, [readTool], emitted));
 
   assert.equal(result.status, "completed");
@@ -115,7 +115,7 @@ test("returns platform rejection to the model without bypassing authorization", 
     },
   };
   const emitted: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const result = await adapter.start(createRequest(model, toolInvoker, [readTool], emitted));
 
   assert.equal(result.status, "completed");
@@ -135,7 +135,7 @@ test("does not start when platform tool names collide after SDK normalization", 
     name: "workspace/read",
   };
   const model = new ScriptedModel([[assistantMessage("Should not run.")]]); 
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const events: string[] = [];
   const result = await adapter.start({
     context,
@@ -161,7 +161,7 @@ test("rejects non-object schemas before calling the model", async () => {
     inputSchema: { type: "string" },
   };
   const model = new ScriptedModel([[assistantMessage("Should not run.")]]);
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const result = await adapter.start({
     context,
     prompt: "Do not run.",
@@ -196,7 +196,7 @@ test("aborts the active model request when the platform cancels the run", async 
       return [assistantMessage("The scripted model observed cancellation.")];
     }),
   ]);
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const running = adapter.start({
     context,
     prompt: "Wait for cancellation.",
@@ -228,7 +228,7 @@ test("aborts the AgentRun when ToolInvoker throws with an unknown side-effect ou
     [functionCall("workspace_read", { path: "project.json" }, { callId: "call_read_unknown" })],
   ]);
   const emitted: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
-  const adapter = new OpenAIAgentsAdapter({ model });
+  const adapter = new OpenAIAgentsAdapter({ model, modelFingerprint: "scripted-test-model" });
   const result = await adapter.start(createRequest(
     model,
     { async invoke() {
