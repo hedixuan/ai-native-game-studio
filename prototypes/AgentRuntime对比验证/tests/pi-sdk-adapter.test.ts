@@ -56,7 +56,7 @@ async function withPiFixture(
   run: (fixture: {
     cwd: string;
     agentDir: string;
-    model: ReturnType<ReturnType<typeof fauxProvider>["getModel"]>;
+    model: NonNullable<ReturnType<ReturnType<typeof fauxProvider>["getModel"]>>;
     faux: ReturnType<typeof fauxProvider>;
   }) => Promise<void>,
 ) {
