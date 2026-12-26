@@ -266,13 +266,13 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 
 | 候选 | 已验证范围 | 尚未验证 |
 |---|---|---|
-| Pi SDK 1.11.0 | Empty ResourceLoader；关闭内建工具；显式 customTools；平台 ModelRuntime 注入；Faux Provider 确定性工具调用 | 真实模型请求、长时运行与真实 Workspace |
-| Pi RPC 1.11.0 | 真实 CLI 在 Ubuntu / Windows 启动；受限 CLI 参数；真实 Extension 加载与 IPC readiness；假 CLI 完整 ToolInvoker IPC 桥接 | 真实模型驱动的工具调用、异常断线后的真实操作对账 |
+| Pi SDK 1.11.0 | Empty ResourceLoader；平台 ModelRuntime 注入；Faux Provider 测试；本地 OpenAI-compatible Mock Server 完整 SSE 工具调用往返 | 外部真实模型、长时运行与真实 Workspace |
+| Pi RPC 1.11.0 | 真实 CLI 在 Ubuntu / Windows 启动；真实 Extension 加载与 IPC readiness；本地 Mock Server 驱动真实 CLI 完成 ToolInvoker IPC 完整往返 | 外部真实模型、异常断线后的真实操作对账 |
 | OpenAI Agents SDK TS 0.25.0 | Function Tool 到 ToolInvoker 桥接；ScriptedModel 确定性机制测试；Tracing / Hosted Tools 等默认能力不作为平台执行入口 | 真实 Provider、真实模型、生产级 RunState 持久化与恢复 |
 
-GitHub Actions Run `51877236564` 在 Node.js 24.24.0 下分别通过 Ubuntu 与 Windows Runner：两端均完成类型检查，43 项测试全部通过。测试覆盖平台契约、Scripted / Faux Harness、Pi RPC 假 CLI 与真实 CLI 启动 / Extension 注册握手。
+GitHub Actions Run `51877665066` 在 Node.js 24.24.0 下分别通过 Ubuntu 与 Windows Runner：两端均完成类型检查，45 项测试全部通过。测试覆盖平台契约、Scripted / Faux Harness、真实 Pi CLI 启动 / Extension 注册，以及 Pi SDK / Pi RPC 通过本地 Mock Server 的完整 HTTP / SSE 工具调用往返。
 
-**当前不作胜负裁定。** 这些结果证明候选接入方式可以被平台控制面约束，不代表已验证真实模型下的稳定性、真实工程副作用或 OS Sandbox 安全性。尤其 Pi SDK 是进程内运行，Pi RPC 是子进程运行；二者都不能替代 Windows Sandbox。
+**当前不作胜负裁定。** 这些结果证明候选接入方式可以被平台控制面约束，并验证了真实 Pi SDK / CLI 对 OpenAI-compatible HTTP / SSE 协议的适配链路；Mock Server 并非真实模型，不代表推理质量、外部 Provider 兼容性、真实工程副作用或 OS Sandbox 安全性。尤其 Pi SDK 是进程内运行，Pi RPC 是子进程运行；二者都不能替代 Windows Sandbox。
 
 下一阶段应在受控模型凭据与测试 Workspace 下执行真实模型 E2E，并按 AR-01～AR-06 统一验证：
 - 工具 Schema 与 ToolInvoker 授权是否一致；
