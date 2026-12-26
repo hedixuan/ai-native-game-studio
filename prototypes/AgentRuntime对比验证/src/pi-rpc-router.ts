@@ -10,13 +10,18 @@ export interface PiRpcResponse {
 }
 
 export class PiRpcCommandError extends Error {
+  readonly command: string;
+  readonly requestId: string;
+
   constructor(
-    readonly command: string,
-    readonly requestId: string,
+    command: string,
+    requestId: string,
     message: string,
   ) {
     super(message);
     this.name = "PiRpcCommandError";
+    this.command = command;
+    this.requestId = requestId;
   }
 }
 
