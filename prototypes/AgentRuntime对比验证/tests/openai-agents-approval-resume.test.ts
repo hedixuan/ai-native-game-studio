@@ -1,0 +1,257 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OpenAIProvider } from "@openai/agents";
+import { OpenAIAgentsAdapter } from "../src/openai-agents-adapter.ts";
+import type {
+  ToolCallContext,
+  ToolDefinition,
+  ToolInvoker,
+  ToolOutcome,
+} from "../src/contracts.ts";
+import { createMockOpenAIServer } from "./helpers/mock-openai-server.ts";
+
+const context: ToolCallContext = {
+  projectId: "project-openai-approval",
+  taskRunId: "task-openai-approval-1",
+  agentRunId: "agent-openai-approval-1",
+  workspaceId: "workspace-openai-approval",
+};
+
+const writeTool: ToolDefinition<{ path: string; content: string }> = {
+  name: "workspace.write",
+  risk: "R2",
+  description: "Write a file after explicit platform approval.",
+  inputSchema: {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      content: { type: "string" },
+    },
+    required: ["path", "content"],
+    additionalProperties: false,
+  },
+  parseInput(value) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("path" in value) ||
+      typeof value.path !== "string" ||
+      !("content" in value) ||
+      typeof value.content !== "string"
+    ) {
+      throw new Error("invalid_input");
+    }
+    return { path: value.path, content: value.content };
+  },
+};
+
+async function createHarness(finalText: string) {
+  const server = await createMockOpenAIServer({
+    toolName: "workspace_write",
+    toolArguments: {
+      path: "project.json",
+      content: '{"name":"approved-game"}',
+    },
+    finalText,
+  });
+  const provider = new OpenAIProvider({
+    apiKey: "deterministic-test-key",
+    baseURL: server.baseUrl,
+    useResponses: false,
+  });
+  const model = await provider.getModel("mock-model");
+  const adapter = new OpenAIAgentsAdapter({
+    model,
+    modelFingerprint: "mock-provider:mock-model",
+  });
+  return { server, provider, adapter };
+}
+
+function makeRequest(
+  toolInvoker: ToolInvoker,
+  emit: (event: {
+    kind: string;
+    source: string;
+    payload?: Record<string, unknown>;
+  }) => void,
+  approvalDecisions?: Array<{
+    toolCallId: string;
+    decision: "approve" | "reject";
+    approvalRef?: string;
+    planHash?: string;
+    workspaceRevision?: string;
+  }>,
+) {
+  return {
+    context,
+    prompt: "Update project.json with the approved project name.",
+    tools: [writeTool],
+    toolInvoker,
+    approvalDecisions,
+    emit,
+  };
+}
+
+test("pauses an R2 tool before execution and resumes only after platform approval", async () => {
+  const finalText = "The project file was updated after approval.";
+  const { server, provider, adapter } = await createHarness(finalText);
+  const invocations: Array<{
+    context: ToolCallContext;
+    toolName: string;
+    input: unknown;
+    signal?: AbortSignal;
+  }> = [];
+  const outcome: ToolOutcome = {
+    status: "succeeded",
+    value: { updated: true },
+    operationId: "openai-approved-operation-1",
+  };
+  const toolInvoker: ToolInvoker = {
+    async invoke(invocationContext, toolName, input, signal) {
+      invocations.push({ context: invocationContext, toolName, input, signal });
+      return outcome;
+    },
+  };
+  const events: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
+  const emit = (event: typeof events[number]) => events.push(event);
+
+  try {
+    const paused = await adapter.start(makeRequest(toolInvoker, emit));
+
+    assert.equal(paused.status, "paused");
+    assert.equal(invocations.length, 0);
+    assert.equal(paused.approvalRequests?.length, 1);
+    assert.deepEqual(paused.approvalRequests?.[0], {
+      toolCallId: "call_mock_1",
+      toolName: "workspace.write",
+      arguments: JSON.stringify({
+        path: "project.json",
+        content: '{"name":"approved-game"}',
+      }),
+      risk: "R2",
+    });
+    assert.ok(paused.snapshot?.opaqueState);
+    assert.ok(events.some((event) => event.kind === "run.paused"));
+
+    const resumed = await adapter.resume(
+      makeRequest(toolInvoker, emit, [{
+        toolCallId: "call_mock_1",
+        decision: "approve",
+        approvalRef: "approval-openai-1",
+        planHash: "plan-hash-1",
+        workspaceRevision: "revision-1",
+      }]),
+      paused.snapshot!,
+    );
+
+    assert.equal(resumed.status, "completed", resumed.error);
+    assert.equal(resumed.output, finalText);
+    assert.equal(invocations.length, 1);
+    assert.equal(invocations[0].toolName, "workspace.write");
+    assert.deepEqual(invocations[0].context, {
+      ...context,
+      toolCallId: "call_mock_1",
+      approvalRef: "approval-openai-1",
+      planHash: "plan-hash-1",
+      workspaceRevision: "revision-1",
+    });
+    assert.equal(invocations[0].signal?.aborted, false);
+    assert.ok(events.some((event) =>
+      event.kind === "tool.authorization.decided" &&
+      event.payload?.decision === "approve",
+    ));
+    assert.ok(events.some((event) =>
+      event.kind === "tool.completed" &&
+      event.payload?.operationId === "openai-approved-operation-1",
+    ));
+    assert.equal(server.requests.length, 2);
+    const secondMessages = server.requests[1].body.messages as Array<{ role?: string }>;
+    assert.ok(secondMessages.some((message) => message.role === "tool"));
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
+
+test("rejects an approval in RunState without invoking the platform tool", async () => {
+  const finalText = "The platform rejected the requested change.";
+  const { server, provider, adapter } = await createHarness(finalText);
+  let invocations = 0;
+  const toolInvoker: ToolInvoker = {
+    async invoke() {
+      invocations += 1;
+      return {
+        status: "succeeded",
+        value: null,
+        operationId: "must-not-run",
+      };
+    },
+  };
+  const events: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
+  const emit = (event: typeof events[number]) => events.push(event);
+
+  try {
+    const paused = await adapter.start(makeRequest(toolInvoker, emit));
+    assert.equal(paused.status, "paused");
+    assert.equal(invocations, 0);
+
+    const resumed = await adapter.resume(
+      makeRequest(toolInvoker, emit, [{
+        toolCallId: "call_mock_1",
+        decision: "reject",
+      }]),
+      paused.snapshot!,
+    );
+
+    assert.equal(resumed.status, "completed", resumed.error);
+    assert.equal(resumed.output, finalText);
+    assert.equal(invocations, 0);
+    assert.ok(events.some((event) =>
+      event.kind === "tool.authorization.decided" &&
+      event.payload?.decision === "reject",
+    ));
+    assert.equal(server.requests.length, 2);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
+
+test("fails closed when approval decisions omit the platform approval reference", async () => {
+  const { server, provider, adapter } = await createHarness("This should not run.");
+  let invocations = 0;
+  const toolInvoker: ToolInvoker = {
+    async invoke() {
+      invocations += 1;
+      return {
+        status: "succeeded",
+        value: null,
+        operationId: "must-not-run",
+      };
+    },
+  };
+
+  try {
+    const paused = await adapter.start(makeRequest(toolInvoker, () => undefined));
+    assert.equal(paused.status, "paused");
+
+    const resumed = await adapter.resume(
+      makeRequest(toolInvoker, () => undefined, [{
+        toolCallId: "call_mock_1",
+        decision: "approve",
+      }]),
+      paused.snapshot!,
+    );
+
+    assert.equal(resumed.status, "failed");
+    assert.match(resumed.error ?? "", /approval_reference_required/);
+    assert.equal(invocations, 0);
+  } finally {
+    await adapter.dispose();
+    await provider.close();
+    await server.close();
+  }
+});
