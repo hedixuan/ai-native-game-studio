@@ -24,7 +24,7 @@ function settlePending(message) {
   entry.resolve(message.outcome);
 }
 
-function requestPlatformTool(toolName, input, signal) {
+function requestPlatformTool(toolName, input, signal, toolCallId) {
   if (typeof process.send !== "function") {
     return Promise.reject(new Error("platform_tool_bridge_ipc_unavailable"));
   }
@@ -44,7 +44,7 @@ function requestPlatformTool(toolName, input, signal) {
     const onAbort = () => {
       cleanup();
       try {
-        process.send?.({ type: "platform_tool_cancel", id, toolName });
+        process.send?.({ type: "platform_tool_cancel", id, toolName, toolCallId });
       } catch {
         // Cancellation is best-effort; the host still owns operation reconciliation.
       }
@@ -59,7 +59,7 @@ function requestPlatformTool(toolName, input, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
 
     process.send(
-      { type: "platform_tool_call", id, toolName, input },
+      { type: "platform_tool_call", id, toolCallId, toolName, input },
       (error) => {
         if (!error) return;
         cleanup();
@@ -76,6 +76,16 @@ export default function registerPlatformTools(pi) {
 
   if (!listenerInstalled) {
     process.on("message", settlePending);
+    const rejectPending = () => {
+      for (const [id, entry] of pending) {
+        pending.delete(id);
+        clearTimeout(entry.timeout);
+        entry.signal?.removeEventListener("abort", entry.onAbort);
+        entry.reject(new Error("platform_tool_bridge_disconnected"));
+      }
+    };
+    process.on("disconnect", rejectPending);
+    process.on("exit", rejectPending);
     listenerInstalled = true;
   }
 
@@ -106,8 +116,8 @@ export default function registerPlatformTools(pi) {
       label: definition.platformName,
       description: definition.description,
       parameters,
-      async execute(_toolCallId, input, signal) {
-        const outcome = await requestPlatformTool(definition.platformName, input, signal);
+      async execute(toolCallId, input, signal) {
+        const outcome = await requestPlatformTool(definition.platformName, input, signal, toolCallId);
         return {
           content: [{ type: "text", text: JSON.stringify(outcome) }],
           details: {
