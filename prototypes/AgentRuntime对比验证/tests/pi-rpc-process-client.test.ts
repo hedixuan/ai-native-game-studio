@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PiRpcProcessClient } from "../src/pi-rpc-process-client.ts";
@@ -151,6 +151,74 @@ process.stdin.on("data", (chunk) => {
       client.promptAndWait("Exit before settle."),
       /pi_rpc_process_closed_before_agent_settled/,
     );
+  } finally {
+    await client.dispose().catch(() => undefined);
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("provides a separate process IPC channel for trusted tool bridges", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-rpc-ipc-"));
+  const modulePath = join(cwd, "fake-pi-cli.js");
+  await writeFile(modulePath, `
+let buffer = Buffer.alloc(0);
+process.on("message", (message) => {
+  if (message && message.type === "ping") {
+    process.send({ type: "pong", id: message.id, payload: message.payload });
+  }
+});
+process.stdin.on("data", (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (true) {
+    const newline = buffer.indexOf(0x0a);
+    if (newline < 0) break;
+    const line = buffer.subarray(0, newline);
+    buffer = buffer.subarray(newline + 1);
+    if (!line.length) continue;
+    const command = JSON.parse(line.toString("utf8"));
+    if (command.type === "get_state") {
+      process.stdout.write(JSON.stringify({
+        id: command.id,
+        type: "response",
+        command: command.type,
+        success: true,
+        data: { isStreaming: false }
+      }) + "\\n");
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`);
+
+  const client = new PiRpcProcessClient({
+    modulePath,
+    args: [],
+    cwd,
+    env: { PATH: process.env.PATH ?? "" },
+    startupTimeoutMs: 5_000,
+    commandTimeoutMs: 5_000,
+    shutdownTimeoutMs: 2_000,
+  });
+
+  try {
+    await client.start();
+    const received = new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("ipc_response_timeout")), 2_000);
+      const unsubscribe = client.subscribeIpc((message) => {
+        const record = message as { type?: string };
+        if (record.type === "pong") {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(message);
+        }
+      });
+    });
+    await client.sendIpc({ type: "ping", id: "ipc-1", payload: { safe: true } });
+    assert.deepEqual(await received, {
+      type: "pong",
+      id: "ipc-1",
+      payload: { safe: true },
+    });
   } finally {
     await client.dispose().catch(() => undefined);
     await rm(cwd, { recursive: true, force: true });
