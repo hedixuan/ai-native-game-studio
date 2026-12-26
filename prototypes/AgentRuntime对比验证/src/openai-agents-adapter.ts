@@ -25,7 +25,7 @@ interface RegisteredTool {
 
 function toSdkToolName(platformName: string): string {
   const normalized = platformName.replace(/[^a-zA-Z0-9_-]/g, "_");
-  if (!normalized || !/^[a-zA-Z0-9_-]+$/.test(normalized)) {
+  if (!normalized || normalized.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(normalized)) {
     throw new Error(`invalid_platform_tool_name:${platformName}`);
   }
   return normalized;
