@@ -1,7 +1,7 @@
 # Agent Runtime SDK 接入边界与原型实施记录
 
 > 文档状态：原型实施基线
-> 版本：0.5.0
+> 版本：0.6.0
 > 更新日期：2026-12-26
 
 ## 1. 目标
@@ -132,7 +132,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
 - 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
 
-明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 43 项通过（Run `51877236564`，Commit `a195aea98e2156ddeb3842b8ce46da397859ac0d`）。真实 Pi CLI 1.11.0 在两端均成功以受限 RPC 参数启动，并加载真实 `platform-tools.js` 扩展、完成工具清单 IPC 握手。尚未执行真实模型请求或真实模型驱动的 ToolInvoker 调用，也未验证 OS Sandbox。
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。GitHub Actions 已在 Node.js 24.24.0 / pnpm 10.28.0 的 Ubuntu 与 Windows Runner 上完成类型检查与测试：两端均为 45 项通过（Run `51877665066`，Commit `3a055e497acfabd74d50cb48f69b5f2493f66008`）。Pi SDK 1.11.0 与真实 Pi CLI 1.11.0 均已通过本地 OpenAI-compatible Mock Server 完成 HTTP Streaming → Function Tool Call → ToolInvoker → Tool Result → Final Response 的完整往返；真实 Pi CLI 的 Extension 加载与 IPC 握手也在两端通过。Mock Server 是确定性协议测试，不是真实模型。尚未执行外部真实模型请求，也未验证 OS Sandbox。
 
 ## 10. 官方资料
 
