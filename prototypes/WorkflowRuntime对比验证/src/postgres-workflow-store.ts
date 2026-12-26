@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type {
   ApprovalDecision,
   OperationIdentity,
@@ -131,6 +131,40 @@ export class PostgresWorkflowStore {
     }
   }
 
+  async #appendEventInTransaction(
+    client: PoolClient,
+    input: {
+      workflowRunId: string;
+      eventType: string;
+      source: "platform" | "runtime" | "worker" | "operation";
+      payload: Record<string, unknown>;
+    },
+  ): Promise<number> {
+    const updated = await client.query(
+      `UPDATE workflow_runs
+       SET event_sequence=event_sequence+1, updated_at=clock_timestamp()
+       WHERE workflow_run_id=$1
+       RETURNING event_sequence`,
+      [input.workflowRunId],
+    );
+    if (!updated.rowCount) throw new Error("workflow_run_not_found");
+    const sequence = Number(updated.rows[0].event_sequence);
+    await client.query(
+      `INSERT INTO workflow_events (
+        event_id, workflow_run_id, sequence, event_type, source, payload
+      ) VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+      [
+        randomUUID(),
+        input.workflowRunId,
+        sequence,
+        input.eventType,
+        input.source,
+        JSON.stringify(input.payload),
+      ],
+    );
+    return sequence;
+  }
+
   async appendEvent(input: {
     workflowRunId: string;
     eventType: string;
@@ -238,23 +272,48 @@ export class PostgresWorkflowStore {
     status: "succeeded" | "failed" | "cancelled" | "reconciliation-required";
     output?: unknown;
   }): Promise<boolean> {
-    const result = await this.#pool.query(
-      `UPDATE workflow_node_runs
-       SET status=$4, output_snapshot=$5::jsonb,
-           lease_owner=NULL, lease_until=NULL,
-           completed_at=clock_timestamp(), revision=revision+1,
-           updated_at=clock_timestamp()
-       WHERE node_run_id=$1 AND lease_owner=$2 AND fencing_token=$3
-         AND lease_until>clock_timestamp() AND status='running'`,
-      [
-        input.nodeRunId,
-        input.ownerId,
-        input.fencingToken,
-        input.status,
-        JSON.stringify(input.output ?? null),
-      ],
-    );
-    return result.rowCount === 1;
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `UPDATE workflow_node_runs
+         SET status=$4, output_snapshot=$5::jsonb,
+             lease_owner=NULL, lease_until=NULL,
+             completed_at=clock_timestamp(), revision=revision+1,
+             updated_at=clock_timestamp()
+         WHERE node_run_id=$1 AND lease_owner=$2 AND fencing_token=$3
+           AND lease_until>clock_timestamp() AND status='running'
+         RETURNING workflow_run_id, node_id`,
+        [
+          input.nodeRunId,
+          input.ownerId,
+          input.fencingToken,
+          input.status,
+          JSON.stringify(input.output ?? null),
+        ],
+      );
+      if (!result.rowCount) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: result.rows[0].workflow_run_id,
+        eventType: `workflow.node.${input.status}`,
+        source: "worker",
+        payload: {
+          nodeRunId: input.nodeRunId,
+          nodeId: result.rows[0].node_id,
+          fencingToken: input.fencingToken,
+        },
+      });
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async createApproval(input: {
@@ -292,20 +351,45 @@ export class PostgresWorkflowStore {
     decidedBy: string;
     decision: ApprovalDecision["decision"];
   }): Promise<boolean> {
-    const result = await this.#pool.query(
-      `UPDATE workflow_approvals
-       SET status=$5, decided_by=$4, decided_at=clock_timestamp()
-       WHERE approval_ref=$1 AND plan_hash=$2 AND workspace_revision=$3
-         AND status='pending' AND expires_at>clock_timestamp()`,
-      [
-        input.approvalRef,
-        input.planHash,
-        input.workspaceRevision,
-        input.decidedBy,
-        input.decision === "approved" ? "approved" : "rejected",
-      ],
-    );
-    return result.rowCount === 1;
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `UPDATE workflow_approvals
+         SET status=$5, decided_by=$4, decided_at=clock_timestamp()
+         WHERE approval_ref=$1 AND plan_hash=$2 AND workspace_revision=$3
+           AND status='pending' AND expires_at>clock_timestamp()
+         RETURNING workflow_run_id, node_run_id, status`,
+        [
+          input.approvalRef,
+          input.planHash,
+          input.workspaceRevision,
+          input.decidedBy,
+          input.decision === "approved" ? "approved" : "rejected",
+        ],
+      );
+      if (!result.rowCount) {
+        await client.query("COMMIT");
+        return false;
+      }
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: result.rows[0].workflow_run_id,
+        eventType: `workflow.approval.${result.rows[0].status}`,
+        source: "platform",
+        payload: {
+          approvalRef: input.approvalRef,
+          nodeRunId: result.rows[0].node_run_id,
+          decidedBy: input.decidedBy,
+        },
+      });
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async consumeApproval(approvalRef: string): Promise<boolean> {
@@ -462,23 +546,48 @@ export class PostgresWorkflowStore {
     fencingToken: number;
     result: OperationResult;
   }): Promise<boolean> {
-    const updated = await this.#pool.query(
-      `UPDATE workflow_operations
-       SET status=$4, result_snapshot=$5::jsonb,
-           lease_owner=NULL, lease_until=NULL,
-           completed_at=CASE WHEN $4 IN ('succeeded','failed') THEN clock_timestamp() ELSE NULL END,
-           updated_at=clock_timestamp()
-       WHERE operation_key=$1 AND lease_owner=$2 AND fencing_token=$3
-         AND lease_until>clock_timestamp() AND status='running'`,
-      [
-        input.operationKey,
-        input.ownerId,
-        input.fencingToken,
-        input.result.status,
-        JSON.stringify(input.result),
-      ],
-    );
-    return updated.rowCount === 1;
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `UPDATE workflow_operations
+         SET status=$4, result_snapshot=$5::jsonb,
+             lease_owner=NULL, lease_until=NULL,
+             completed_at=CASE WHEN $4 IN ('succeeded','failed') THEN clock_timestamp() ELSE NULL END,
+             updated_at=clock_timestamp()
+         WHERE operation_key=$1 AND lease_owner=$2 AND fencing_token=$3
+           AND lease_until>clock_timestamp() AND status='running'
+         RETURNING workflow_run_id, node_run_id, operation_id`,
+        [
+          input.operationKey,
+          input.ownerId,
+          input.fencingToken,
+          input.result.status,
+          JSON.stringify(input.result),
+        ],
+      );
+      if (!updated.rowCount) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await this.#appendEventInTransaction(client, {
+        workflowRunId: updated.rows[0].workflow_run_id,
+        eventType: `workflow.operation.${input.result.status}`,
+        source: "operation",
+        payload: {
+          operationId: updated.rows[0].operation_id,
+          operationKey: input.operationKey,
+          nodeRunId: updated.rows[0].node_run_id,
+        },
+      });
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async consumeApprovalAndInsertOperation(input: {
