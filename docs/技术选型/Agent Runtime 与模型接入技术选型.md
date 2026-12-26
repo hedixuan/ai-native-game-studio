@@ -270,7 +270,7 @@ AI SDK 7 是 TypeScript AI 应用工具包，覆盖 Provider API、结构化输�
 | Pi RPC 1.11.0 | 真实 CLI 在 Ubuntu / Windows 启动；真实 Extension 加载与 IPC readiness；本地 Mock Server 驱动真实 CLI 完成 ToolInvoker IPC 完整往返 | 外部真实模型、异常断线后的真实操作对账 |
 | OpenAI Agents SDK TS 0.25.0 | Function Tool 到 ToolInvoker 桥接；ScriptedModel 机制测试；OpenAIProvider + Chat Completions Mock Server 完整工具调用往返 | 外部真实模型、生产级 RunState 持久化与恢复 |
 
-GitHub Actions Run `51877958268` 在 Node.js 24.24.0 下分别通过 Ubuntu 与 Windows Runner：两端均完成类型检查，46 项测试全部通过。三种候选均通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返：Pi SDK / Pi RPC 使用 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。
+GitHub Actions Run `51878421907` 在 Node.js 24.24.0 下分别通过 Ubuntu 与 Windows Runner：两端均完成类型检查，46 项测试全部通过。OpenAI Agents SDK Adapter 已使用 `Runner.run(..., { stream: true })` 和 `toTextStream()` 实现输出增量与完成态等待。三种候选均通过同一套本地 OpenAI-compatible Mock Server 完成工具调用往返：Pi SDK / Pi RPC 使用 HTTP Streaming，OpenAI Agents SDK 使用 Chat Completions。
 
 **当前不作胜负裁定。** 这些结果证明三种候选接入方式均可被平台控制面约束，并验证了它们对 OpenAI-compatible HTTP 协议的适配链路；Mock Server 并非真实模型，不代表推理质量、外部 Provider 兼容性、真实工程副作用或 OS Sandbox 安全性。尤其 Pi SDK 是进程内运行，Pi RPC 是子进程运行；二者都不能替代 Windows Sandbox。
 
