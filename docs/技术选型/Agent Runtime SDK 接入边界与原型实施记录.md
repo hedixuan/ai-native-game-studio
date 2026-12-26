@@ -65,9 +65,10 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 
 可用接入模式：
 - 使用 `Agent` 声明 Agent；
-- 使用 `tool()` 声明 Function Tool，`parameters` 可接收 raw JSON Schema；
+- 使用 `tool()` 声明 Function Tool，`parameters` 可接收 raw JSON Schema；SDK 只解析 JSON，不做本地 Schema 校验，因此平台 Tool Runtime 必须再次校验；
 - 每个 `execute` 回调只将参数交给平台 ToolInvoker；
-- 使用 `run()` / `Runner` 执行，使用流式事件采集运行轨迹；
+- 使用 `Runner` 执行；SDK `ScriptedModel` 可直接作为 Agent 的 `model` 注入，提供确定性模型回合，不需要自建 ModelProvider；
+- `Runner.run` 支持 AbortSignal；取消可中断模型请求，但不能据此推断正在执行的外部副作用一定已停止。
 - RunState 支持序列化与恢复，`RunState.fromString(agent, serializedState)` 可重建暂停的执行。
 
 安全约束：
@@ -76,7 +77,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 3. 平台 Approval、Plan Hash、Workspace Revision 和操作幂等仍由 Tool Runtime 独立验证。
 4. RunState 包含工具参数、审批状态和应用 Context。只能保存到服务端可信存储；恢复前必须验证 AgentRun / Project 归属、完整性、版本兼容和防重放。不能接受浏览器直接提交的 Snapshot。
 5. 禁止把 Secret 放入 RunState Context。Tracing 默认策略必须显式配置；原型需在初始化时关闭外部 Trace 导出，或配置受控的本地 Trace Processor，并测试无 Prompt / 工具参数外泄。
-6. 必须通过确定性 Fake Model / Scripted Model 验证 Harness 机制；若 0.25.0 无法注入确定性 Model Provider，则记录不可比性，不用真实模型随机结果代替机制测试。
+6. 必须通过 SDK 提供的 `ScriptedModel` 验证 Harness 机制；官方 testing 子路径提供 `assistantMessage`、`functionCall`、`modelResponder` 和 `assertComplete()`，可以确定性驱动 Agent Loop 与工具调用，不需要真实模型或自建 ModelProvider。
 
 当前判断：OpenAI SDK 的 Function Tool 与 raw JSON Schema 适合接入统一工具契约；RunState 是可用的 Harness Snapshot，但不能替代平台运行状态和审批系统。
 
@@ -85,7 +86,7 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 1. 完成工具契约 Schema 化，并验证现有 Fake Harness 不受影响。
 2. 实现与 SDK 无关的事件归一化、错误映射和 JSON Schema Fixture。
 3. 实现 Pi RPC JSONL Framing 与 Response Router，并补充纯协议测试；完整子进程客户端仍未实现，不启动真实 Pi 进程。
-4. 实现 OpenAI Agents SDK Adapter 的只读工具路径，先接确定性模型。
+4. 实现 OpenAI Agents SDK Adapter 的只读工具路径，并使用 SDK ScriptedModel 验证工具调用与取消。
 5. 研究并验证 Pi SDK 1.11.0 的 ResourceLoader 完全控制，再决定是否实现 Pi SDK Adapter。
 6. 最后接入真实模型 E2E；真实模型测试不得替代 Harness 机制测试。
 
@@ -98,11 +99,26 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 | Pi SDK 1.11.0 API 研究 | 已完成初步官方文档核对；锁定版本声明仍需核验 |
 | Pi SDK Adapter | 未实现；等待 ResourceLoader 安全边界验证 |
 | Pi RPC Framing / Response Router | 已实现纯协议模块与测试，未本地执行 |
-| OpenAI Agents SDK Adapter | 未实现 |
-| 确定性 Model Provider | 未实现 |
+| OpenAI Agents SDK Adapter | 第一版工具桥接与 ScriptedModel 测试已落盘；尚未本地类型检查 / 测试 |
+| 确定性模型测试 | 使用 SDK ScriptedModel；尚未在 Node 24 环境执行 |
 | 真实模型 / 真实工程 / Sandbox 验证 | 未开始 |
 
-## 8. 官方资料
+## 8. 当前 OpenAI Adapter 实现范围
+
+原型文件：
+- `prototypes/AgentRuntime对比验证/src/openai-agents-adapter.ts`
+- `prototypes/AgentRuntime对比验证/tests/openai-agents-adapter.test.ts`
+
+已实现：
+- 只注册 HarnessRunRequest 显式提供的 Function Tools；将平台工具名转换为 SDK 允许的函数名，并拒绝转换冲突。
+- 将 Draft JSON Schema 元数据与模型可见 Schema 分开；SDK 工具执行回调只调用平台 ToolInvoker。
+- ToolInvoker 返回 rejected / failed / unknown 时将结构化结果交回模型；ToolInvoker 本身抛异常时，将副作用视为 unknown 并中止 AgentRun，避免 Harness 主动让模型继续重试。
+- 禁用 SDK Tracing，避免原型测试隐式导出 Prompt / Tool 数据。
+- 使用 ScriptedModel 覆盖正常工具调用、平台拒绝、Schema 约束、工具名冲突、取消和 ToolInvoker 异常。
+
+明确限制：当前 Adapter 不支持 streaming、pause/resume、Session 持久化或进程隔离；取消仅标记为 best-effort。模型仍可能自行再次提出相同工具调用，因此生产 Tool Runtime 必须提供 operation 幂等与 unknown 状态对账。当前测试文件尚未执行，以上是代码实现范围而非通过的验证结果。
+
+## 9. 官方资料
 
 - [Pi SDK](https://docs.earendil.com/pi/latest/sdk)
 - [Pi RPC Mode](https://docs.earendil.com/pi/latest/rpc)
@@ -110,3 +126,6 @@ RPC 子进程不等于 Sandbox。Pi CLI 的资源发现、Extension 执行、工
 - [OpenAI Agents SDK - Tools](https://openai.github.io/openai-agents-js/guides/tools/)
 - [OpenAI Agents SDK - Running Agents](https://openai.github.io/openai-agents-js/guides/running-agents/)
 - [OpenAI Agents SDK - Human-in-the-loop](https://openai.github.io/openai-agents-js/guides/human-in-the-loop/)
+- [OpenAI Agents SDK - Testing / ScriptedModel](https://openai.github.io/openai-agents-js/guides/testing/)
+- [OpenAI Agents SDK - Schema validation](https://openai.github.io/openai-agents-js/guides/schemas/)
+- [OpenAI Agents SDK - Running Agents / AbortSignal](https://openai.github.io/openai-agents-js/guides/running-agents/)
