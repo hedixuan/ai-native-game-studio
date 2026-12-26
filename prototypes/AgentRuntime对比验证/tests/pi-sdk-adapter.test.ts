@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   fauxAssistantMessage,
+  fauxProvider,
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import { registerFauxProvider } from "@earendil-works/pi-ai/compat";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { EmptyPiResourceLoader, PiSdkAdapter } from "../src/pi-sdk-adapter.ts";
 import type {
   ToolCallContext,
@@ -52,8 +54,9 @@ async function withPiFixture(
   run: (fixture: {
     cwd: string;
     agentDir: string;
-    model: NonNullable<ReturnType<ReturnType<typeof registerFauxProvider>["getModel"]>>;
-    faux: ReturnType<typeof registerFauxProvider>;
+    model: Model<Api>;
+    modelRuntime: ModelRuntime;
+    faux: ReturnType<typeof fauxProvider>;
   }) => Promise<void>,
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-sdk-adapter-"));
@@ -62,13 +65,21 @@ async function withPiFixture(
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
 
-  const faux = registerFauxProvider({ tokensPerSecond: 100 });
+  const faux = fauxProvider({ tokensPerSecond: 100 });
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(agentDir, "auth.json"),
+    modelsPath: join(agentDir, "models.json"),
+  });
+  modelRuntime.registerNativeProvider(faux.provider);
+  await modelRuntime.setRuntimeApiKey(faux.provider.id, "fake-test-key");
   try {
-    const model = faux.getModel();
-    if (!model) throw new Error("faux_model_unavailable");
-    await run({ cwd, agentDir, model, faux });
+    const fauxModel = faux.getModel();
+    if (!fauxModel) throw new Error("faux_model_unavailable");
+    const model = modelRuntime.getModel(faux.provider.id, fauxModel.id);
+    if (!model) throw new Error("faux_model_not_registered_in_runtime");
+    await run({ cwd, agentDir, model, modelRuntime, faux });
   } finally {
-    faux.unregister();
+    await modelRuntime.dispose();
     await rm(root, { recursive: true, force: true });
   }
 }
@@ -108,6 +119,7 @@ test("routes Pi custom tool calls only through the platform ToolInvoker", async 
     const emitted: Array<{ kind: string; source: string; payload?: Record<string, unknown> }> = [];
     const adapter = new PiSdkAdapter({
       model,
+      modelRuntime,
       agentDir,
       resolveWorkspacePath: () => cwd,
       thinkingLevel: "off",
